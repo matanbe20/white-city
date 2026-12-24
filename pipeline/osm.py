@@ -1,0 +1,34 @@
+"""OpenStreetMap features in the local frame (metres east / north of ORIGIN), read from the clipped parquet files."""
+import json, functools, numpy as np, shapely, pyarrow.parquet as pq
+from config import *
+class Layer:
+    def __init__(s, kind):
+        t = pq.read_table(WORK / f"osm_{kind}.parquet"); s.id = np.array(t["id"].to_pylist()); s.t = [json.loads(x) for x in t["tags"].to_pylist()]
+        s.g = shapely.transform(shapely.from_wkb(np.array(t["wkb"].to_pylist(), object)), lambda c: c - (OX, OY))
+        if kind == "area": bad = ~shapely.is_valid(s.g); s.g[bad] = shapely.make_valid(s.g[bad])
+    def sel(s, f): i = np.array([k for k, t in enumerate(s.t) if f(t)], int); return i
+    def geo(s, f): return s.g[s.sel(f)]
+@functools.lru_cache(None)
+def layer(kind): return Layer(kind)
+def polys(g):
+    if g is None or g.is_empty: return []
+    if g.geom_type == "Polygon": return [g]
+    return [p for q in getattr(g, "geoms", []) for p in polys(q)]
+def lines(g): return [q for q in shapely.get_parts(g) if q.geom_type == "LineString"] if g.geom_type != "GeometryCollection" else [r for q in g.geoms for r in lines(q)]
+def box(lonlat):
+    c = np.array([to_m.transform(x, y) for x in (lonlat[0], lonlat[2]) for y in (lonlat[1], lonlat[3])]) - (OX, OY); return c[:, 0].min(), c[:, 1].min(), c[:, 0].max(), c[:, 1].max()
+CITY = {"Tel-Aviv": "Tel Aviv-Yafo", "Ramat Gan": "Ramat Gan", "Givatayim": "Givatayim"}
+@functools.lru_cache(None)
+def cities():
+    a = layer("area"); out = {}
+    for i in a.sel(lambda t: t.get("boundary") == "administrative" and t.get("admin_level") == "8"):
+        n = a.t[i].get("name:en")
+        if n: out[CITY.get(n, n)] = a.g[i]
+    return out
+@functools.lru_cache(None)
+def detail_area(): return shapely.union_all([cities()[n] for n in CITY.values()])
+@functools.lru_cache(None)
+def sea():
+    """Everything west of the mapped coastline."""
+    L = shapely.line_merge(shapely.union_all(layer("line").geo(lambda t: t.get("natural") == "coastline"))); x0, y0, x1, y1 = box(CONTEXT); b = shapely.box(-40000, y0 - 100, x1 + 1000, y1 + 100); s = [p for p in shapely.get_parts(shapely.polygonize([shapely.union_all([L, b.boundary])])) if p.area > 1e4]
+    big = max((p for p in s if p.bounds[0] < -39000), key=lambda p: p.area); return big

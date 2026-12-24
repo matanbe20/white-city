@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.venv/
+data/
+public/tiles/
+__pycache__/
+*.log
+shots/
+private/
+public/private/

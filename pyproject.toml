@@ -1,0 +1,6 @@
+[project]
+name = "telaviv3d-pipeline"
+version = "0.1.0"
+description = "Offline geodata pipeline for the 3D Tel Aviv viewer"
+requires-python = ">=3.12,<3.13"
+dependencies = ["numpy","scipy","shapely>=2","pyproj","pyogrio","rasterio","mapbox-earcut","requests","duckdb","pillow","lxml","pyarrow","osmium"]

@@ -1,0 +1,28 @@
+{
+  "name": "telaviv3d",
+  "version": "1.0.0",
+  "description": "Explorable 3D Tel Aviv built from open geodata",
+  "scripts": {
+    "test": "node tests/sun.mjs && uv run --no-sync python tests/accuracy.py && node tests/ui.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "meshoptimizer": "^1.3.0",
+    "three": "^0.188.0",
+    "three-mesh-bvh": "^0.10.1"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "ktx2-encoder": "^0.6.0",
+    "playwright": "^1.66.1",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

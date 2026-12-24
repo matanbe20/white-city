@@ -1,0 +1,278 @@
+"""Every building: outline, height, floors, year, style. Tel Aviv-Yafo from the municipal survey (local use), the rest from OpenStreetMap, gaps from Microsoft outlines.
+-> work/buildings.npz (mesh soup sorted by building), work/buildings.json (attributes), work/props.npy (roof equipment)"""
+import collections, concurrent.futures as cf, math, re, sys, time, zlib, mapbox_earcut as earcut, pyarrow.parquet as pq
+from scipy.spatial import cKDTree
+import shapely.affinity; from osm import *; from roads import Dem, num; from muni_read import MUNI; import muni_read
+STYLES = ["bauhaus", "eclectic", "block", "slab", "modern", "restower", "glass", "concrete", "civic", "industrial", "stone", "shed"]; ST = {k: i for i, k in enumerate(STYLES)}
+PAR = dict(bauhaus=.9, eclectic=.7, block=.9, slab=1.0, modern=1.0, restower=1.1, glass=.8, concrete=1.0, civic=.9, industrial=.5, stone=.8, shed=.05)
+USE = dict(apartments=1, residential=1, house=1, detached=1, terrace=1, semidetached_house=1, dormitory=1, office=2, commercial=2, government=2, retail=3, supermarket=3, kiosk=3, mall=3, hotel=2, industrial=4, warehouse=4, garage=4, garages=4, hangar=4, service=4, school=5, university=5, college=5, kindergarten=5, hospital=5, public=5, civic=5, synagogue=5, church=5, mosque=5, train_station=5, stadium=5, sports_hall=5, sports_centre=5, religious=5, museum=5)
+OLD = shapely.Polygon([((x - OX), (y - OY)) for x, y in (to_m.transform(*q) for q in ((34.7490, 32.0520), (34.7520, 32.0575), (34.7575, 32.0580), (34.7605, 32.0545), (34.7575, 32.0490), (34.7510, 32.0480)))])   # Old Jaffa and its market quarter: stone houses
+def style(o):
+    y, f, u, h = o["y"], o["fl"], o["use"], o["h"]
+    if o["shed"]: return "shed"
+    if u == 5: return "civic"
+    if OLD.contains(o["c"]) and y < 1935 and f <= 4: return "stone"
+    if u == 4 and f <= 4: return "industrial"
+    if h > 45: return "glass" if u in (2, 3) else "restower"
+    if u in (2, 3) and f >= 4: return "glass" if y >= 1990 else "concrete"
+    if y < 1928: return "eclectic"
+    if y < 1949: return "bauhaus" if f <= 6 else "slab"
+    if y < 1990: return "block" if f <= 5 else "slab"
+    return "modern"
+def f0(v, d=np.nan):
+    try: return float(str(v).split(";")[0].replace("m", "").strip())
+    except ValueError: return d
+def gather(dem):
+    a = layer("area"); C = cities(); B = []; bi = a.sel(lambda t: t.get("building", "no") not in ("no", "roof", "demolished", "construction") and num(t.get("layer")) >= 0 and t.get("location") != "underground"); pi = a.sel(lambda t: t.get("building:part", "no") not in ("no",) and f0(t.get("height", num(t.get("building:levels")) * 3.4 or np.nan)) > 2)
+    G = a.g[bi]; keep = shapely.area(G) > 9; bi, G = bi[keep], G[keep]
+    def new(g, **k): return dict(g=g, c=shapely.centroid(g), id="", h=0., fl=0., y=0, use=0, shed=0, pil=0, est=0, name="", t={}, **{**dict(lo=np.nan), **k}) if False else {**dict(g=g, c=shapely.centroid(g), id="", h=0., fl=0., y=0, use=0, shed=0, pil=0, est=0, name="", lo=np.nan, muni=0, osm=-1, hh=0.), **k}
+    used = np.zeros(len(G), bool)
+    if MUNI:
+        mg, MA = muni_read.buildings(); kind = np.array([m["t_sug_mivne"] or "" for m in MA]); ok = (shapely.area(mg) > 9) & (kind != "תחנת אוטובוס"); mg, MA = mg[ok], [m for m, k in zip(MA, ok) if k]; T = shapely.STRtree(mg); p, q = T.query(G, predicate="intersects"); s = shapely.area(shapely.intersection(G[p], mg[q])); own = np.bincount(p, s, len(G)) / shapely.area(G); used = own > .25; best = {}
+        for x, y, z in zip(p, q, s):
+            if z > .5 * shapely.area(mg[y]) and z > best.get(y, (0, 0))[1]: best[y] = (x, z)
+        for i, (g, m) in enumerate(zip(mg, MA)):
+            k = m["t_sug_mivne"] or ""; h, lo, dx, fl = f0(m["gova_simplex_2019"]), f0(m["min_height"]), f0(m["dsm_max"]), num(m["ms_komot"]); o = new(g, id=f"m{m['id_binyan']}", muni=1, lo=lo, fl=fl, y=int(num(m["year"])), shed=int(k == "מבנה ארעי"), use=5 if k == "מבנה ציבור" else 0, name=(m["shem_mivne"] or "").strip(), pil=int((m["t_amudim"] or "") in ("כן", "קיימת קומה מפולשת")))
+            if not 1700 < o["y"] < 2030: o["y"] = 0
+            o["h"] = h if np.isfinite(h) and h > 1.8 else f0(m["gova_mpi_2009"], 0) or 0
+            if o["h"] < 2.2 and np.isfinite(dx) and dx > 2.2: o["h"] = dx
+            if (mn := f0(m["dsm_mean"], 0)) > max(1.25 * o["h"] + 3, 8): o["h"] = max(mn, dx if np.isfinite(dx) else 0)   # the recorded height is lower than the average of its own roof
+            if i in best: o["osm"] = int(bi[best[i][0]])
+            B.append(o)
+        # the survey gives a plot the height of its tallest part. Its mean height tells how much of it is that tall: the rest is a podium of the recorded floors
+        mh = np.array([o["h"] for o in B]); mm = np.array([f0(m["dsm_mean"], 0) for m in MA]); ma = shapely.area(mg); p, q = T.query(mg, predicate="dwithin", distance=3); w = p != q; p, q = p[w], q[w]; s = shapely.area(shapely.intersection(mg[p], mg[q])); split = low = 0
+        for i, (o, m) in enumerate(zip(B, MA)):
+            h, mean, fl = o["h"], mm[i], num(m["ms_komot"])
+            if not (h > 22 and 0 < mean < .6 * h): continue
+            k = p == i; Q, S = q[k], s[k]; tall = (mm[Q] > .5 * h) & (ma[Q] < ma[i] * 1.5); cov = S[tall].sum(); rest = (mean * ma[i] - (mm[Q] * S)[tall].sum()) / max(ma[i] - cov, 1); real = fl >= 1 and fl * 5.5 < h
+            b = rest if tall.any() and 3.5 < rest < .5 * h else min(max(fl * 4.2, 4.5), .5 * h) if real else min(9, .3 * h); frac = (mean - b) / (h - b) - cov / ma[i]
+            if not tall.any() and frac > .1 and frac * ma[i] > 120: o["mid"] = (b, frac); o["est"] |= 16; split += 1
+            else: o["h0"] = h; o["h"] = b; o["fl"] = fl if real and 2.6 < b / fl < 6.5 else max(1, round(b / 4)); o["est"] |= 2; o["pod"] = 1; low += 1
+        print("plots split into podium and tower", split, "plots that are only a podium", low)
+    for i in np.nonzero(~used)[0]: B.append(new(G[i], id=("r" if a.id[bi[i]] < 0 else "w") + str(abs(a.id[bi[i]])), osm=int(bi[i])))
+    for o in B:
+        if o["osm"] < 0: continue
+        t = a.t[o["osm"]]; b = t.get("building"); o["use"] = o["use"] or USE.get(b, 0) or (2 if t.get("office") else 3 if t.get("shop") else 5 if t.get("amenity") in ("school", "place_of_worship", "hospital", "university", "community_centre", "townhall") else 0); o["name"] = t.get("name", "") or o["name"]; o["tname"] = [t.get("name:en", ""), t.get("name:he", "")]; o["addr"] = [t.get("addr:street", ""), t.get("addr:housenumber", "")]
+        o["y"] = o["y"] or (int(num(t.get("start_date", "0")[:4])) if t.get("start_date") else 0); th, tl = f0(t.get("height")), num(t.get("building:levels")); th = th if th > 2 else np.nan
+        if o["muni"]:     # finished after the 2019 survey: the map knows better
+            if np.isfinite(th) and th > max(o["h"] * 1.3 + 6, 25) or (o["h"] < 2 and tl): o["h"] = th if np.isfinite(th) else tl * 3.2 + 1.5; o["fl"] = tl or round(o["h"] / 3.5); o["est"] |= 2
+        else: o["fl"], o["h"] = tl, th if np.isfinite(th) else tl * 3.2 + (1.5 if tl > 1 else .6) if tl else 0; o["est"] |= 0 if np.isfinite(th) else 2
+        o["shed"] = o["shed"] or int(b in ("shed", "greenhouse", "tent", "carport", "container", "cabin"))
+    # published heights (Wikidata, CC0) for buildings whose height nobody measured
+    W, seen = {}, 0; cl = lambda n: re.sub(r"[^a-z0-9\u05d0-\u05ea]+", " ", re.sub(r"\(.*?\)|building|hotel", " ", (n or "").lower())).strip()
+    for b in json.loads((RAW / "wikidata_heights.json").read_text(encoding="utf8"))["results"]["bindings"] if (RAW / "wikidata_heights.json").exists() else []:
+        v = lambda k: b.get(k, {}).get("value", ""); h, fl = f0(v("h") or None), num(v("f")); q = v("i").rsplit("/", 1)[1]
+        if not np.isfinite(h) and fl >= 9: h = fl * 3.5
+        if not 30 < h < 300 or fl and not 2.4 < h / fl < 7: continue
+        for k in (q, cl(v("iLabel")), cl(v("he"))):
+            if len(k) > 5: W[k] = (h, fl)
+    for o in B:
+        if o["osm"] < 0: continue
+        t = a.t[o["osm"]]; m = next((W[k] for k in (t.get("wikidata", ""), cl(t.get("name:en")), cl(t.get("name:he")), cl(t.get("name"))) if k in W), None)
+        if m and not o.get("pod") and o["g"].area > 250 and (o["h"] == 0 or (m[0] > 1.3 * o["h"] and m[0] > 60 if o["muni"] else o["est"] & 2)): o["h"], o["fl"], seen = m[0], m[1] or round(m[0] / 3.6), seen + 1; o["est"] = o["est"] & ~2 | 32; o.pop("mid", 0)
+    print("published heights used", seen)
+    # Microsoft outlines where neither source has a building
+    t = pq.read_table(RAW / "gba.parquet"); g = shapely.make_valid(shapely.transform(shapely.from_wkb(np.array(t["wkb"].to_pylist(), object)), lambda c: c - (OX, OY))); X = np.array([o["g"] for o in B], object); T = shapely.STRtree(X); hit = np.unique(T.query(g, predicate="intersects")[0]); free = np.ones(len(g), bool); free[hit] = False; free &= shapely.area(g) > 45
+    if MUNI: ta = C["Tel Aviv-Yafo"]; shapely.prepare(ta); free &= ~shapely.contains(ta, shapely.centroid(g))
+    ids = t["id"].to_pylist(); n0 = len(B); B += [new(max(polys(g[i]), key=lambda p: p.area), id=ids[i].replace("msIsrael_", "ms")) for i in np.nonzero(free)[0]]; print("municipal", sum(o["muni"] for o in B), "osm", sum(1 for o in B if o["id"][0] in "rw"), "microsoft", len(B) - n0, flush=True)
+    c = np.array([(o["c"].x, o["c"].y) for o in B]); area = np.array([o["g"].area for o in B]); P = shapely.points(c); city = np.full(len(B), "", object)
+    for n, z in C.items(): shapely.prepare(z); city[shapely.contains(z, P)] = n
+    for o, n, z in zip(B, city, area): o["city"], o["area"] = n, z
+    # heights nobody recorded: weighted median of the nearest recorded buildings of similar size
+    H = np.array([o["h"] for o in B]); know = (H > 2.2) & (H < 45); shed = np.array([o["shed"] for o in B], bool); K = np.nonzero(know & ~shed)[0]; tree = cKDTree(c[K])
+    def guess(I, skip=False):
+        d, q = tree.query(c[I], 24); out = np.zeros(len(I))
+        for n, i in enumerate(I):
+            j = K[q[n]]; w = 1 / (30 + d[n]) * np.exp(-np.log(area[j] / area[i]) ** 2 / .5) * (j != i if skip else 1); s = np.argsort(H[j]); cw = np.cumsum(w[s]); out[n] = H[j][s][np.searchsorted(cw, cw[-1] / 2)] if cw[-1] > 1e-9 else 6
+        return np.where(area[I] < 45, np.minimum(out, 4), out)
+    for n in ("Ramat Gan", "Givatayim", "Tel Aviv-Yafo"):
+        I = np.array([i for i in K if city[i] == n and area[i] > 80]); I = I[np.linspace(0, len(I) - 1, min(len(I), 3000)).astype(int)]; e = guess(I, True) - H[I]; print(f"height guess tested on {n}: {len(I)} known buildings, median error {np.median(abs(e)):.1f} m, 90 % within {np.percentile(abs(e), 90):.1f} m, bias {e.mean():.1f}", flush=True)
+    I = np.nonzero(H <= 2.2)[0]; E = guess(I)
+    for i, h in zip(I, E): B[i]["h"] = 3.0 if B[i]["shed"] else float(h); B[i]["est"] |= 4
+    Y = np.array([o["y"] for o in B]); K = np.nonzero(Y > 0)[0]; yt = cKDTree(c[K]); d, q = yt.query(c, 7); my = np.median(Y[K][q], 1); us = [o["use"] for o in B]
+    sh = layer("point"); si = sh.sel(lambda t: t.get("shop") not in (None, "vacant") or t.get("amenity") in ("cafe", "restaurant", "bar", "fast_food", "pub", "bank", "pharmacy", "ice_cream")); G = np.array([o["g"] for o in B], object); ii = shapely.STRtree(G).query_nearest(sh.g[si], max_distance=5); shop = np.zeros(len(B), int); np.add.at(shop, ii[1], 1)
+    lz = shapely.STRtree(lu := a.g[(lk := a.sel(lambda t: t.get("landuse") in ("industrial", "commercial", "retail")))]); lt = [a.t[k]["landuse"] for k in lk]; z = {}
+    for x, y in zip(*lz.query(P, predicate="within")): z[x] = lt[y]
+    for i, o in enumerate(B):
+        o["ang"] = 0.; o["shop"] = int(shop[i] > 0); fl = o["fl"]; k = o["h"] / fl if fl else 0
+        if not 2.6 <= k <= 6.5 or o["area"] < 30: o["fl"] = max(1, round((o["h"] - (2.5 if o["h"] > 9 else .4)) / 3.15)); o["est"] |= 8 if fl else 0
+        if not o["y"]: o["y"] = (int(my[i]) if o["fl"] < 9 else 1998) if d[i, 2] < 160 else 1967 if o["fl"] <= 5 else 1980 if o["fl"] <= 9 else 2006; o["est"] |= 1   # far from any known year: most walk-ups went up in the 1950s to 70s
+        if not o["use"] and z.get(i) and o["area"] > 250: o["use"] = {"industrial": 4 if o["fl"] < 6 else 2, "commercial": 2, "retail": 3}[z[i]]
+        if not o["use"] and not o["shed"] and o["area"] > 60: o["use"] = 1
+        o["st"] = style(o)
+    # mapped 3D parts for the tall ones
+    PG = a.g[pi]; PT = [a.t[k] for k in pi]; T = shapely.STRtree(PG); used = 0
+    for o in B:
+        H0 = o.get("h0", o["h"])   # a podium takes mapped parts only when they reach its tower
+        if H0 < 18 and not (o["osm"] >= 0 and "building:part" in str(o.get("t"))) or o["area"] < 60: continue
+        near = o["g"].buffer(2); idx = [i for i in T.query(near, predicate="intersects") if shapely.intersection(PG[i], near).area > .75 * PG[i].area]
+        if not idx: continue
+        L = []
+        for i in idx:
+            t = PT[i]; lv, ml = num(t.get("building:levels")), num(t.get("building:min_level")); h = f0(t.get("height")); h = h if h > 0 else lv * 3.4; m = f0(t.get("min_height"), ml * 3.4); L.append((PG[i], m, h, t.get("roof:shape") if t.get("roof:shape") in ("pyramidal", "skillion") and f0(t.get("roof:height"), 0) > 0 else None, f0(t.get("roof:height"), 0)))
+        top = max(l[2] for l in L)
+        if not (.75 * H0 < top < 1.35 * H0 or (top > H0 and o["est"] & 6)): continue
+        if o["muni"] and (not o["est"] & 2 or "h0" in o): o["h"] = H0; k = H0 / top; L = [(g, m * k, h * k, s, r * k) for g, m, h, s, r in L]
+        else: o["h"] = top
+        low = shapely.union_all([l[0] for l in L if l[1] < 1]); rest = o["g"].difference(low.buffer(.5)).buffer(-.5).buffer(.5); pod = min([l[2] for l in L if l[1] < 1 and l[2] > 6] + [12.] if low.area > .1 * o["area"] else [l[1] for l in L])   # parts that start in the air stand on the rest
+        if rest.area > 25: L.append((rest, 0, pod if len(L) > 1 or rest.area > .3 * o["area"] else o["h"], None, 0))
+        o["parts"] = L; used += 1
+    for o in B:   # a tower of the surveyed share of the plot, on its podium
+        if "mid" not in o or "parts" in o: continue
+        b, k = o["mid"]; g = o["g"]; q = shapely.simplify(g.buffer(-1).buffer(1), 1); q = q if q.area > .5 * g.area else g; f = math.sqrt(min(k * 1.05, .95) * g.area / q.area); q = polys(shapely.affinity.scale(q, f, f, origin="centroid").intersection(g))
+        if q: o["parts"] = [(g, 0, b, None, 0), (max(q, key=lambda p: p.area), b - .1, o["h"], None, 0)]
+    print("buildings with mapped 3D parts", used, flush=True); return B
+# ---------- geometry ----------
+def tri(r): return earcut.triangulate_float64(r, np.array([len(r)], np.uint32)).reshape(-1, 3).astype("i8")
+def rings(p): return [np.asarray(p.exterior.coords)[:-1, :2]] + [np.asarray(r.coords)[:-1, :2] for r in p.interiors]
+def extrude(g, y0, y1, under=False, simp=.15):
+    out = []
+    for p in polys(g):
+        q = shapely.simplify(p, simp); q = q if q.is_valid and q.geom_type == "Polygon" and not q.is_empty else p; q = shapely.geometry.polygon.orient(q, 1.0); R = rings(q); v = np.concatenate(R); t = earcut.triangulate_float64(v, np.cumsum([len(r) for r in R]).astype(np.uint32)).reshape(-1, 3).astype("i8")
+        out.append((np.column_stack([v, np.full(len(v), y1)]), np.array([0, 0, 1.]), t))
+        if under: out.append((np.column_stack([v, np.full(len(v), y0)]), np.array([0, 0, -1.]), t))
+        for r in R:
+            for a, b in zip(r, np.roll(r, -1, 0)):
+                d = b - a; L = math.hypot(*d)
+                if L > .05: out.append((np.array([[*a, y0], [*b, y0], [*b, y1], [*a, y1]]), np.array([d[1] / L, -d[0] / L, 0]), np.array([[0, 1, 2], [0, 2, 3]])))
+    return out
+def pyramid(g, y0, y1, rh):
+    out = [f for f in extrude(g, y0, y1 - rh) if f[1][2] < .5]
+    for p in polys(g):
+        r = np.asarray(shapely.geometry.polygon.orient(p, 1.0).exterior.coords)[:-1, :2]; c = r.mean(0)
+        for a, b in zip(r, np.roll(r, -1, 0)):
+            q = np.array([[*a, y1 - rh], [*b, y1 - rh], [*c, y1]]); n = np.cross(q[1] - q[0], q[2] - q[0]); l = np.linalg.norm(n)
+            if l > .01 and n[2] > 0: out.append((q, n / l, np.array([[0, 1, 2]])))
+    return out
+def boxat(x, y, w, d, ang, z0, z1):
+    u = np.array([math.cos(ang), math.sin(ang)]); v = np.array([-u[1], u[0]]); return extrude(shapely.Polygon([(x, y) + u * a * w / 2 + v * b * d / 2 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]), z0, z1, simp=0)
+def inside(free, w, d, ang, rng, tries=26):
+    """a spot where a w x d box fits, as near the middle as chance allows"""
+    x0, y0, x1, y1 = free.bounds; c = free.centroid; best = None; u = np.array([math.cos(ang), math.sin(ang)]); v = np.array([-u[1], u[0]])
+    for k in range(tries):
+        q = np.array([c.x, c.y]) if k == 0 else np.array([rng.uniform(x0, x1), rng.uniform(y0, y1)]); b = shapely.Polygon([q + u * a * w / 2 + v * e * d / 2 for a, e in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        if free.contains(b): s = b.centroid.distance(c); best = (s, q, b) if best is None or s < best[0] else best
+    return best
+_S = {}
+def init(st): _S.update(st); _S["tree"] = shapely.STRtree(_S["g"])
+def compile_one(k):
+    o = _S["o"][k]; g = _S["g"][k]; z0, z1 = o["lo"], o["hi"]; rng = np.random.default_rng(zlib.crc32(o["id"].encode())); ang = o["ang"]; props = []; st = o["st"]; roof = o["roof"]; par = PAR[st]; src = 0
+    if o.get("parts"):
+        F = []; src = 2
+        for p, a, b, s, rh in o["parts"]: F += pyramid(p, z0 + a - (1.5 if a < 1 else 0), o["gz"] + b, rh) if s == "pyramidal" else extrude(p, (z0 - 1.5) if a < 1 else o["gz"] + a, o["gz"] + b, under=a > 2)
+    elif o["pil"]:   # the block stands on pillars: an open ground floor with a stair lobby, and the pillars along its edge
+        lift = o["gz"] + 2.75; F = extrude(g, lift, roof, under=True); src = 4; free = g.buffer(-1.4)
+        for p in polys(free):
+            if p.area < 14: continue
+            r = shapely.minimum_rotated_rectangle(p); q = np.asarray(r.exterior.coords); w, d = np.hypot(*(q[1] - q[0])), np.hypot(*(q[2] - q[1])); s = inside(p, min(w * .42, 9) if w > d else min(w * .7, 5), min(d * .42, 9) if d >= w else min(d * .7, 5), math.atan2(*(q[1] - q[0])[::-1]), rng)
+            if s: F += [f for f in extrude(s[2], z0 - 1.5, lift + .1) if f[1][2] < .5]
+            e = shapely.simplify(p, .8).exterior; n = max(4, int(e.length / 4.6)); at = [e.interpolate(i / n, normalized=True) for i in range(n)]
+            for c in at:
+                if s and s[2].distance(c) < .5: continue
+                F += [f for f in boxat(c.x, c.y, .38, .38, ang, z0 - 1.5, lift + .1) if f[1][2] < .5]
+    else: F = extrude(g, z0 - 1.5, roof)
+    # roof: stair head, water heaters, air conditioners
+    if not src == 2 and not o["shed"] and st not in ("industrial",) and roof > z0 + 5.5:
+        for p in polys(g):
+            free = p.buffer(-1.3)
+            if free.is_empty or free.area < 30: continue
+            if z1 - roof > 1.2:
+                s = inside(max(polys(free), key=lambda q: q.area), 3.1, 5.4 if p.area > 160 else 3.6, ang, rng)
+                if s: F += boxat(*s[1], 3.1, 5.4 if p.area > 160 else 3.6, ang, roof - par, z1); free = free.difference(s[2].buffer(1.0))
+            if free.is_empty or o["fl"] > 14: continue
+            flats = p.area * .8 / 85 * o["fl"]; u = np.array([1., 0.]); want = int(min(flats if o["use"] == 1 else 1, 16, p.area / 14)); x0, y0, x1, y1 = free.bounds; row = []
+            for y in np.arange(y1 - .4, y0, -3.0):   # rows face south, as real ones do
+                for x in np.arange(x0 + .8, x1, 2.35): row.append((x + rng.normal(0, .12), y + rng.normal(0, .12)))
+            if row:
+                row = np.array(row); ok = shapely.contains_xy(free.buffer(-.7), row[:, 0], row[:, 1]); row = row[ok]
+                for x, y in row[:max(0, want)]: props.append((0, x, y, roof - par, rng.normal(0, .07), rng.uniform(.92, 1.06)))
+                for x, y in row[want:want + int(min(6, p.area / 110))]: props.append((2, x, y, roof - par, ang, rng.uniform(.8, 1.1)))
+    elif o["h"] > 25 or o["area"] > 700:
+        top = max((f for f in F if f[1][2] > .99), key=lambda f: (round(f[0][0, 2]), np.ptp(f[0][:, 0]))); p = shapely.make_valid(shapely.Polygon(top[0][:, :2])).buffer(-2.2)
+        if not p.is_empty:
+            x0, y0, x1, y1 = p.bounds
+            for t in [1] * int(min(6, p.area / 160)) + [2] * int(min(6, p.area / 120)):
+                for _ in range(6):
+                    x, y = rng.uniform(x0, x1), rng.uniform(y0, y1)
+                    if shapely.contains_xy(p, x, y) and all(math.hypot(x - q[1], y - q[2]) > 4.5 for q in props): props.append((t, x, y, top[0][0, 2] - par, ang, rng.uniform(.85, 1.2))); break
+    # one U axis for coplanar walls, narrow facets chained round curves
+    walls, info = {}, {}
+    for i, (c, n, t) in enumerate(F):
+        if abs(n[2]) > .12: continue
+        nn = n[:2]; u = np.array([-nn[1], nn[0]]); s = c[:, :2] @ u; walls.setdefault((round(math.atan2(nn[1], nn[0]) * 57.3 / 2), round(float((c[:, :2] @ nn).mean()) / .4)), []).append((s.min(), s.max(), i, u))
+    for L in walls.values():
+        L.sort(key=lambda x: x[0]); grp, hi = [L[0]], L[0][1]
+        def flush():
+            lo, h_ = min(x[0] for x in grp), max(x[1] for x in grp)
+            for x in grp: info[x[2]] = (x[3], lo, h_ - lo)
+        for x in L[1:]:
+            if x[0] <= hi + .3: grp.append(x); hi = max(hi, x[1])
+            else: flush(); grp, hi = [x], x[1]
+        flush()
+    nar = [i for i in info if info[i][2] < 3.2]
+    if len(nar) > 2:
+        E0, E1, nxt = {}, {}, {}
+        for i in nar: c = F[i][0]; s = c[:, :2] @ info[i][0]; a, b = c[s.argmin(), :2], c[s.argmax(), :2]; z = round(float(c[:, 2].max()) / 2); E0.setdefault((round(a[0] / .3), round(a[1] / .3), z), i); E1[i] = (round(b[0] / .3), round(b[1] / .3), z)
+        for i in nar:
+            j = E0.get(E1[i])
+            if j is not None and j != i and float(info[i][0] @ info[j][0]) > .84: nxt[i] = j
+        tails, seen = set(nxt.values()), set()
+        for i in [e for e in nxt if e not in tails] + list(nxt):
+            if i in seen: continue
+            ch = [i]; seen.add(i)
+            while ch[-1] in nxt and nxt[ch[-1]] not in seen: ch.append(nxt[ch[-1]]); seen.add(ch[-1])
+            tot = sum(info[e][2] for e in ch); off = 0.
+            if len(ch) < 3 or tot < 2.5: continue
+            for e in ch: u, s0, w = info[e]; info[e] = (u, s0 - off, tot); off += w
+    # party walls
+    W = list(info); blind = {}
+    if W:
+        P = []
+        for i in W:
+            c, n, _ = F[i]; u, lo, _w = info[i]; s = c[:, :2] @ u; m = c[:, :2].mean(0); m = m - u * (m @ u)
+            for q in (.12, .5, .88): P.append(m + u * (s.min() + np.ptp(s) * q) + n[:2] * .9)
+        a, b = _S["tree"].query(shapely.points(np.array(P)), predicate="intersects"); H = np.full(len(P), -1e9)
+        for x, y in zip(a, b):
+            if y != k and not _S["o"][y]["pil"]: H[x] = max(H[x], _S["o"][y]["roof"])
+        H = H.reshape(-1, 3); blind = {i: (H[j].min(), H[j].max()) for j, i in enumerate(W)}
+    zlow = min(f[0][:, 2].min() for f in F); V, N_, D, I, nv = [], [], [], [], 0
+    for i, (c, n, t) in enumerate(F):
+        zt = c[:, 2].max(); t = np.asarray(t)
+        if i in info:
+            lo, hi = blind[i]
+            if lo > zt + .2 and not o["pil"]: continue
+            u, s0, w = info[i]; d = np.column_stack([c[:, :2] @ u - s0, np.full(len(c), w), np.full(len(c), zt), np.full(len(c), max(hi, -30))])
+        else:
+            if n[2] > .995 and zt - zlow > 3.2 and np.ptp(c[:, 0]) > 2 and np.ptp(c[:, 1]) > 2 and not (zt > roof + .5 and src != 2): c = c.copy(); c[:, 2] -= par
+            d = np.column_stack([np.zeros(len(c)), np.full(len(c), -1.), np.full(len(c), zt), np.full(len(c), -30.)])
+        m = np.cross(c[t[:, 1]] - c[t[:, 0]], c[t[:, 2]] - c[t[:, 0]]).sum(0)
+        if m @ n < 0: t = t[:, ::-1]
+        V.append(c); N_.append(np.tile(n, (len(c), 1))); D.append(d); I.append(t + nv); nv += len(c)
+    return (np.concatenate(V).astype("f4"), np.concatenate(N_).astype("f4"), np.concatenate(D).astype("f4"), np.concatenate(I).astype("u4"), src, props)
+def chunk(ks):
+    out = []
+    for k in ks:
+        try: out.append((k, compile_one(k)))
+        except Exception as e: out.append((k, repr(e)))
+    return out
+if __name__ == "__main__":
+    t0 = time.time(); m = json.loads((WORK / "dem.json").read_text()); dem = Dem(np.load(WORK / "dem.npy", mmap_mode="r"), m["x0"], m["y1"]); B = gather(dem); print("gathered", round(time.time() - t0, 1), flush=True); S = sea(); shapely.prepare(S)
+    dz = []
+    for o in B:
+        c = shapely.get_coordinates(shapely.segmentize(o["g"], 8)); z = dem(c[:, 0], c[:, 1]); o["gz"], lo = float(np.median(z)), float(z.min()); o["gz"] = o["gz"] if o["gz"] > -.3 else 1.5; o["mlo"] = o["lo"]; o["lo"] = lo
+        if np.isfinite(o["mlo"]): dz.append(o["mlo"] - o["gz"])
+        r = np.asarray(shapely.minimum_rotated_rectangle(o["g"]).exterior.coords) if o["area"] > 1 else np.zeros((3, 2)); o["ang"] = math.atan2(r[1][1] - r[0][1], r[1][0] - r[0][0]); o["hi"] = o["gz"] + o["h"]; o["pil"] = int(o["pil"] and o["fl"] >= 2 and 7 < o["h"] < 45 and o["area"] > 70)
+        spare = o["h"] - (o["fl"] * 3.0 + (2.6 if o["pil"] else .6)); o["roof"] = o["hi"] - (2.6 if spare > 1.6 and o["fl"] >= 3 and o["h"] < 45 else 0)   # the measured top is the stair head, one storey above the roof itself
+    if len(dz): print("ground at buildings against the survey: median", np.median(dz).round(2), "abs 50/90 %", np.percentile(np.abs(dz), [50, 90]).round(2))
+    G = np.array([o["g"] for o in B], object); st = dict(o=[{k: o[k] for k in ("id", "lo", "hi", "gz", "roof", "ang", "st", "fl", "h", "shed", "pil", "parts", "area", "use") if k in o} for o in B], g=G)
+    order = np.argsort([o["c"].y for o in B]); R = [None] * len(B)
+    with cf.ProcessPoolExecutor(12, initializer=init, initargs=(st,)) as ex:
+        for r in ex.map(chunk, np.array_split(order, 240)):
+            for k, x in r: R[k] = x
+    bad = [(B[k]["id"], R[k]) for k in range(len(B)) if isinstance(R[k], str)]; print("failed", len(bad), bad[:4]); keep = [k for k in range(len(B)) if not isinstance(R[k], str)]
+    if len(bad) > 50: sys.exit("too many failures: not writing an incomplete city")
+    vo, io = np.cumsum([0] + [len(R[k][0]) for k in keep]), np.cumsum([0] + [R[k][3].size for k in keep]); np.savez(WORK / "buildings.npz", V=np.concatenate([R[k][0] for k in keep]), N=np.concatenate([R[k][1] for k in keep]), D=np.concatenate([R[k][2] for k in keep]), I=np.concatenate([R[k][3].ravel() for k in keep]), vo=vo, io=io)
+    P = np.array([(i, *q) for i, k in enumerate(keep) for q in R[k][5]], "f8"); np.save(WORK / "props.npy", P); A = []
+    for k in keep: o = B[k]; c = o["g"].representative_point(); A.append(dict(id=o["id"], x=round(c.x, 2), n=round(c.y, 2), h=round(o["h"], 2), g=round(o["gz"], 2), lo=round(o["lo"], 2), top=round(o["hi"], 2), roof=round(o["roof"], 2), fl=o["fl"], y=o["y"], st=ST[o["st"]], use=o["use"], r=o["shop"], pil=o["pil"], e=o["est"], src=R[k][4], ang=round(o["ang"], 3), area=round(o["area"], 1), city=o["city"], name=o["name"], tname=o.get("tname", ["", ""]), addr=o.get("addr", ["", ""]), osm=int(layer("area").id[o["osm"]]) if o["osm"] >= 0 else 0))
+    (WORK / "buildings.json").write_text(json.dumps(A, ensure_ascii=False, separators=(",", ":")), encoding="utf8"); np.save(WORK / "outlines.npy", shapely.to_wkb(G[keep]), allow_pickle=True)
+    print("buildings", len(A), "vertices", vo[-1], "triangles", io[-1] // 3, "roof equipment", len(P), "on pillars", sum(a["pil"] for a in A), "time", round(time.time() - t0, 1)); print(collections.Counter(STYLES[a["st"]] for a in A)); print("estimated heights by city", {n: f"{sum(1 for a in A if a['city'] == n and a['e'] & 4)}/{sum(1 for a in A if a['city'] == n)}" for n in ("Tel Aviv-Yafo", "Ramat Gan", "Givatayim", "Bat Yam", "Holon", "Bnei Brak")})
