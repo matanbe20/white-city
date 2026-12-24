@@ -28,15 +28,22 @@ def base_dem():
     with rasterio.open(RAW / "gedtm.tif") as r: a = r.read(1).astype("f4"); a = np.where(a > 1e6, np.nan, a); tr, crs = r.transform, r.crs
     wet = ~np.isfinite(a); i = nd.distance_transform_edt(wet, return_distances=False, return_indices=True); a = a[i[0], i[1]]
     out = np.zeros((H, W), "f4"); reproject(a, out, src_transform=tr, src_crs=crs, dst_transform=from_origin(x0 + OX - 1, y1 + OY + 1, 2, 2), dst_crs=CRS, resampling=Resampling.cubic_spline)
-    return survey(nd.gaussian_filter(out, 9), x0, y1), x0, y1   # 18 m: the 30 m model carries bumps the size of buildings
+    out = no_towers(out, x0, y1); return survey(nd.gaussian_filter(out, 9), x0, y1), x0, y1   # 18 m: the 30 m model carries bumps the size of buildings
+def no_towers(a, x0, y1):
+    """The satellites behind the global model saw the roofs of tall buildings: there it is up to 18 m too high. Bridge those spots from the ground around them, and only ever downwards."""
+    L = layer("area"); K = L.sel(lambda t: (t.get("building") or t.get("building:part")) and max(num(t.get("height")), num(t.get("building:levels")) * 3.5) > 45); q = 4; b = a[::q, ::q]; h, w = b.shape
+    m = rasterio.features.rasterize(((shapely.buffer(L.g[k], 60), 1) for k in K), (h, w), transform=from_origin(x0 - q, y1 + q, 2 * q, 2 * q), dtype="u1").astype(bool); f = np.zeros((h, w)); n = np.zeros((h, w))
+    for s in (6, 14, 35): g = nd.gaussian_filter(np.where(m, 0, 1.), s); v = nd.gaussian_filter(np.where(m, 0, b), s); c = g * (1 - np.minimum(n, 1)); f += c * v / np.maximum(g, 1e-9); n += c   # near ground first, farther ground where there is none
+    d = np.where(m, np.minimum(f / np.maximum(n, 1e-9) - b, 0), 0); d = nd.gaussian_filter(d, 2); y, x = np.mgrid[0:a.shape[0], 0:a.shape[1]].astype("f4") / q; print("tall buildings", len(K), "ground lowered by up to", round(-float(d.min()), 1)); return a + nd.map_coordinates(d.astype("f4"), [y, x], order=1, mode="nearest")
 def survey(a, x0, y1):
     """The global model runs about 2 m high in the built-up city. Where the municipality measured the ground at a building, bend it to those levels."""
     from muni_read import MUNI, buildings
     if not MUNI: return a
     g, A = buildings(); c = shapely.get_coordinates(shapely.centroid(g)); lo = np.array([np.nan if v.get("min_height") in (None, "") else float(v["min_height"]) for v in A]); ok = np.isfinite(lo) & (lo > .5) & (lo < 95); c, lo = c[ok], lo[ok]
-    q = cKDTree(c).query(c, 9)[1][:, 1:]; ok = np.abs(lo - np.median(lo[q], 1)) < 2; c, lo = c[ok], lo[ok]; r = lo - Dem(a, x0, y1)(*c.T); ok = np.abs(r) < 12; c, r = c[ok], r[ok]; k = 8; h, w = a.shape[0] // (k // 2) + 1, a.shape[1] // (k // 2) + 1
+    q = cKDTree(c).query(c, 9)[1][:, 1:]; ok = np.abs(lo - np.median(lo[q], 1)) < 2; c, lo = c[ok], lo[ok]; r = lo - Dem(a, x0, y1)(*c.T); reg = np.median(r[cKDTree(c).query(c, 60)[1]], 1); ok = (r < 12) & (r > -45) & (r - reg < 4.5);   # levels measured on a podium's roof make a false hill; the global model itself has hills where towers stand
+    c, r = c[ok], r[ok]; k = 8; h, w = a.shape[0] // (k // 2) + 1, a.shape[1] // (k // 2) + 1
     i, j = np.clip(((y1 - c[:, 1]) / k).astype(int), 0, h - 1), np.clip(((c[:, 0] - x0) / k).astype(int), 0, w - 1); S, W = np.zeros((h, w)), np.zeros((h, w)); np.add.at(S, (i, j), r); np.add.at(W, (i, j), 1); out = np.zeros((h, w))
-    for m, eps in ((1200, 2e-5), (400, 2e-4), (120, 2e-3), (40, 8e-3)):   # wide to narrow: each step refines the last where there are enough points
+    for m, eps in ((1200, 2e-5), (400, 2e-4), (120, 2e-3), (40, 3e-3), (20, 8e-3)):   # wide to narrow: each step refines the last where there are enough points
         s, n = nd.gaussian_filter(S, m / k), nd.gaussian_filter(W, m / k); f = n / (n + eps); out = out * (1 - f) + s / np.maximum(n, 1e-12) * f
     y, x = np.mgrid[0:a.shape[0], 0:a.shape[1]].astype("f4") / (k / 2); d = nd.map_coordinates(out.astype("f4"), [y, x], order=1, mode="nearest"); wet = a < .3; print("ground levels used", len(r), "correction percentiles", np.percentile(d, [1, 50, 99]).round(1), "left over", np.percentile(np.abs(r - nd.map_coordinates(out, [(y1 - c[:, 1]) / k, (c[:, 0] - x0) / k], order=1)), [50, 90]).round(2), flush=True); return np.where(wet, a, np.maximum(a + d, .3)).astype("f4")
 class Dem:

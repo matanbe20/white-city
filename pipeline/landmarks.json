@@ -1,0 +1,87 @@
+{
+ "m13813": {
+  "st": "eclectic",
+  "rgb": "#efe2c0",
+  "tile": "hipped",
+  "shop": 0
+ },
+ "m20928": {
+  "st": "eclectic",
+  "rgb": "#efe2c0",
+  "tile": "hipped",
+  "shop": 0
+ },
+ "w218656641": {
+  "st": "eclectic",
+  "rgb": "#efe2c0",
+  "tile": "hipped",
+  "shop": 0
+ },
+ "w218656640": {
+  "st": "eclectic",
+  "rgb": "#efe2c0",
+  "tile": "hipped",
+  "shop": 0
+ },
+ "w1182481784": {
+  "st": "industrial",
+  "rgb": "#e6e1d3"
+ },
+ "w1182481782": {
+  "st": "industrial",
+  "rgb": "#e6e1d3"
+ },
+ "w1182376626": {
+  "st": "industrial",
+  "rgb": "#e6e1d3"
+ },
+ "w1182481783": {
+  "st": "industrial",
+  "rgb": "#e6e1d3"
+ },
+ "w1182376627": {
+  "st": "industrial",
+  "rgb": "#e6e1d3"
+ },
+ "w1182376631": {
+  "st": "industrial",
+  "rgb": "#e6e1d3"
+ },
+ "w1182376629": {
+  "st": "industrial",
+  "rgb": "#e6e1d3"
+ },
+ "w1182568902": {
+  "st": "industrial",
+  "rgb": "#e6e1d3"
+ },
+ "w1182376624": {
+  "st": "industrial",
+  "rgb": "#8a7258"
+ },
+ "w1182376635": {
+  "st": "industrial",
+  "rgb": "#8a7258"
+ },
+ "w1182481785": {
+  "st": "industrial",
+  "rgb": "#8a7258"
+ },
+ "m24820": {
+  "st": "concrete",
+  "rgb": "#c9c3b4",
+  "h": 18,
+  "wings": {
+   "1160230363": 13,
+   "1160230364": 16,
+   "1160230366": 13,
+   "1160230389": 13,
+   "1160230371": 10,
+   "1160230367": 18,
+   "1160230368": 18,
+   "1160230369": 18,
+   "1160230388": 18,
+   "1160230372": 5
+  }
+ }
+}

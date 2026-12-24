@@ -4,7 +4,8 @@ from tiles import Z; from config import *
 TS = 512
 def q(a, s): return np.clip(np.round(a * s), -32767, 32767).astype("<i2")
 if __name__ == "__main__":
-    ZZ = np.load(WORK / "buildings.npz"); V, N, D, I, vo, io = (ZZ[k] for k in ("V", "N", "D", "I", "vo", "io")); A = json.loads((WORK / "buildings.json").read_text(encoding="utf8")); P = np.load(WORK / "props.npy"); P = P[np.argsort(P[:, 0], kind="stable")]; R = WORK / "raw"; R.mkdir(exist_ok=True); [f.unlink() for f in R.glob("*.raw")]; T = json.loads((WORK / "tiles.json").read_text())
+    ZZ = np.load(WORK / "buildings.npz"); V, N, D, I, vo, io = (ZZ[k] for k in ("V", "N", "D", "I", "vo", "io")); A = json.loads((WORK / "buildings.json").read_text(encoding="utf8")); P = np.load(WORK / "props.npy"); P = P[np.argsort(P[:, 0], kind="stable")]; hide = [i for v in json.loads((OUT / "landmarks.json").read_text()).values() for i in v["hide"]]; P = P[~np.isin(P[:, 0], hide)];   # nothing stays floating over a block that a hand-made landmark replaces
+    R = WORK / "raw"; R.mkdir(exist_ok=True); [f.unlink() for f in R.glob("*.raw")]; T = json.loads((WORK / "tiles.json").read_text())
     for i, j in T:
         t = np.load(WORK / "tiles" / f"{i}_{j}.npz"); cx, cy = (i + .5) * TS, (j + .5) * TS; bs = t["b"]; out, h = {}, {}
         def put(k, a): out[k] = np.ascontiguousarray(a)
@@ -17,10 +18,10 @@ if __name__ == "__main__":
         if len(g): put("gpos", np.column_stack([q(g[:, 0] - cx, 64), q(g[:, 2], 128), q(-(g[:, 1] - cy), 64), c.astype("<i2")])); put("gidx", gi.astype("<u4")); h["lo"], h["hi"] = float(g[:, 2].min()), float(g[:, 2].max())
         if len(bs): lo, hi = np.searchsorted(P[:, 0], bs), np.searchsorted(P[:, 0], bs, "right"); pr = P[np.concatenate([np.arange(a, b) for a, b in zip(lo, hi)]).astype(int)] if (hi > lo).any() else P[:0]
         else: pr = P[:0]
-        put("props", np.column_stack([pr[:, 1], pr[:, 2] - cx, pr[:, 4], -(pr[:, 3] - cy), pr[:, 5], pr[:, 6]]).astype("<f4")); inst = lambda a, w: np.column_stack([a[:, 0] - cx, a[:, 2], -(a[:, 1] - cy), *a[:, 3:].T]).astype("<f4") if len(a) else np.zeros((0, w), "<f4"); put("trees", inst(t["trees"], 6)); put("lamps", inst(t["lamps"], 5)); put("sig", inst(t["sig"], 5))
+        put("props", np.column_stack([pr[:, 1], pr[:, 2] - cx, pr[:, 4], -(pr[:, 3] - cy), pr[:, 5], pr[:, 6]]).astype("<f4") if not len(t["bench"]) else np.concatenate([np.column_stack([pr[:, 1], pr[:, 2] - cx, pr[:, 4], -(pr[:, 3] - cy), pr[:, 5], pr[:, 6]]), np.column_stack([np.full(len(be := t["bench"]), 3), be[:, 0] - cx, be[:, 2], -(be[:, 1] - cy), be[:, 3], np.ones(len(be))])]).astype("<f4")); inst = lambda a, w: np.column_stack([a[:, 0] - cx, a[:, 2], -(a[:, 1] - cy), *a[:, 3:].T]).astype("<f4") if len(a) else np.zeros((0, w), "<f4"); put("trees", inst(t["trees"], 6)); put("lamps", inst(t["lamps"], 5)); put("sig", inst(t["sig"], 5))
         gx, gy = np.meshgrid(np.arange(65) * 8 + i * TS, (j + 1) * TS - np.arange(65) * 8); put("dem", Z(gx.ravel(), gy.ravel()).astype("<f4").reshape(-1, 1)); graph = json.loads((WORK / "tiles" / f"{i}_{j}.json").read_text(encoding="utf8"))
         b = json.dumps(dict(i=i, j=j, c=[cx, -cy], **h, a={k: [str(a.dtype), a.shape[1] if a.ndim > 1 else 1, len(a)] for k, a in out.items()}, graph=graph), separators=(",", ":")).encode(); b += b" " * (-len(b) % 4)
         with open(R / f"{i}_{j}.raw", "wb") as f:
             f.write(struct.pack("<I", len(b))); f.write(b)
             for a in out.values(): r = a.tobytes(); f.write(r + b"\0" * (-len(r) % 4))
-    OUT.mkdir(parents=True, exist_ok=True); rng = np.random.default_rng(7); np.array([[a["g"], a["top"], a["fl"], a["st"], a["y"], rng.random(), a["r"] + 2 * a["pil"], a["use"], a["lo"], a["src"], a["h"], a["ang"]] for a in A], "<f4").tofile(OUT / "buildings.bin"); print("tiles", len(T), "buildings", len(A))
+    OUT.mkdir(parents=True, exist_ok=True); rng = np.random.default_rng(7); np.array([[a["g"], a["top"], a["fl"], a["st"], a["y"], rng.random(), a["r"] + 2 * a["pil"], a["use"], a["lo"], a["src"] + 8 * a["rgb"], a["h"], a["ang"]] for a in A], "<f4").tofile(OUT / "buildings.bin"); print("tiles", len(T), "buildings", len(A))

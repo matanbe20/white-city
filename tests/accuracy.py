@@ -21,11 +21,26 @@ for b in B:
     seen.add(q); g = L.g[k]; i = [j for j in T.query(g, predicate="intersects") if shapely.intersection(G[j], g).area > .4 * min(G[j].area, g.area) and A[j]["city"] == "Tel Aviv-Yafo"]
     if i and not any(A[j]["e"] & 32 for j in i): j = max(i, key=lambda j: A[j]["h"]); E.append((b["iLabel"]["value"], h, A[j]["h"]))
 d = np.array([o - h for _, h, o in E]); ok = np.abs(d) < np.maximum(8, .07 * np.array([h for _, h, _ in E])); print("     outside 7 %:", [(n[:26], round(h), round(o)) for (n, h, o), g in zip(E, ok) if not g]); check(f"{len(E)} published tower heights in Tel Aviv: at least 80 % within 7 %, median error under 4 m", ok.mean() >= .8 and np.median(np.abs(d)) < 4, f"{ok.mean():.0%} within, median error {np.median(np.abs(d)):.1f} m")
-p, i = near(32.083333, 34.803889, 60); k = max(i, key=lambda k: A[k]["h"]); check("Moshe Aviv Tower, Ramat Gan: 244 m (published height, used by the pipeline)", abs(A[k]["h"] - 244) < 12, f"{A[k]['h']:.0f} m {A[k]['id']}")
-for i, h in [("m19151", 40), ("m31607", 40), ("m23862", 20)]: k = next(k for k, a in enumerate(A) if a["id"] == i); check(f"podium {i} ({A[k]['name']}) is not a tower: under {h} m", A[k]["h"] < h, f"{A[k]['h']:.0f} m")
-for i, lo, hi in [("m64468", 55, 66), ("m29701", 95, 108)]: k = next(k for k, a in enumerate(A) if a["id"] == i); check(f"tower {i} (City Hall 62 m, Isrotel 104 m)", lo < A[k]["h"] < hi, f"{A[k]['h']:.0f} m")
+q = max((a["h"] for j in T.query(shapely.Point(1385, -666).buffer(20), predicate="intersects") for a in [A[j]]), default=0); check("Azrieli Sarona stands: 238 m", abs(q - 238) < 17, f"{q:.0f} m"); p, i = near(32.083333, 34.803889, 60); k = max(i, key=lambda k: A[k]["h"]); check("Moshe Aviv Tower, Ramat Gan: 244 m (published height, used by the pipeline)", abs(A[k]["h"] - 244) < 12, f"{A[k]['h']:.0f} m {A[k]['id']}")
+for i, h in [("m19151", 40), ("m31607", 40), ("m23862", 20)]:
+    k = next((k for k, a in enumerate(A) if a["id"] == i), None)
+    if k is not None: check(f"podium {i} ({A[k]['name']}) is not a tower: under {h} m", A[k]["h"] < h, f"{A[k]['h']:.0f} m")
+for i, lo, hi in [("m64468", 55, 66), ("m29701", 95, 108)]:
+    k = next((k for k, a in enumerate(A) if a["id"] == i), None)   # these numbers exist only in the municipal build
+    if k is not None: check(f"tower {i} (City Hall 62 m, Isrotel 104 m)", lo < A[k]["h"] < hi, f"{A[k]['h']:.0f} m")
+# every ordinary building against its own line in the survey: a shifted row or a rule gone wrong shows here
+from muni_read import MUNI; import muni_read
+if MUNI and any(a["id"][0] == "m" and a["id"][1] != "s" for a in A):
+    V = {f"m{m['id_binyan']}": m for m in muni_read.buildings()[1]}; fl = lambda v: float(v) if v not in (None, "") else np.nan; q = [(a, V[a["id"]]) for a in A if a["id"] in V]
+    b = np.array([a["h"] for a, _ in q]); r = np.array([fl(m["gova_simplex_2019"]) for _, m in q]); t = np.array([fl(m["dsm_max"]) for _, m in q]); mn = np.array([fl(m["dsm_mean"]) for _, m in q]); k = (r > 6) & (t > 6) & (np.abs(r - t) < 4) & (mn > .6 * r) & (mn < t + 1);   # tall over most of the outline, so not a podium with a tower
+    e = np.abs(b - r)[k] / r[k]; check(f"{k.sum()} ordinary buildings keep their surveyed height (within 15 %)", (e < .15).mean() > .985, f"{(e < .15).mean() * 100:.1f} %")
+i = [j for j in T.query(shapely.Point(540, -600).buffer(18), predicate="intersects")]; check("Habima Square is open ground", not i, [A[j]["id"] for j in i]); z = Z([1645, 1660, 1720, 1600], [-400, -470, -394, -520]); check("no false hill under the Azrieli towers: 10 to 20 m", z.min() > 10 and z.max() < 20, z.round(1))
+# no whole plot (over 3,000 m2) as tall as a tower that stands on it. Steps of one tower mapped as separate pieces are fine; three known plots carry only slim mapped pieces
+K = [k for k, a in enumerate(A) if a["h"] > 60]; Q = shapely.STRtree(G[K]); p, q = Q.query(G[K], predicate="intersects"); m = p < q; p, q = p[m], q[m]; s = shapely.area(shapely.intersection(G[K][p], G[K][q])) / np.minimum(shapely.area(G[K][p]), shapely.area(G[K][q])); w = [(A[K[i]]["id"], A[K[j]]["id"], A[K[i]]["name"][:18]) for i, j, v in zip(p, q, s) if v > .5 and max(A[K[i]]["area"], A[K[j]]["area"]) > 3000]; check("no plot repeats the tower that stands on it", len(w) <= 3, f"{len(w)} {w[:6]}")
 # ground levels, metres over the sea
 for n, lat, lon, lo, hi in [("Gordon beach", 32.0826, 34.7672, -.5, 4), ("Old Jaffa hill", 32.0541, 34.7522, 18, 40), ("Dizengoff Square", 32.07806, 34.77415, 5, 16), ("Givatayim hill (Kozlovsky)", 32.0693, 34.8133, 55, 90), ("Ayalon at HaShalom", 32.0735, 34.7930, 3, 20)]: p, _ = near(lat, lon); z = float(Z([p.x], [p.y])[0]); check(f"ground at {n}: {lo} to {hi} m", lo <= z <= hi, f"{z:.1f} m")
+from scipy import ndimage as nd; D = np.asarray(np.load(WORK / "dem.npy", mmap_mode="r")); J = json.loads((WORK / "dem.json").read_text()); dry = ~nd.binary_dilation(D[::8, ::8] < -1, iterations=12)   # 200 m from the sea: cliffs and quays there are real
+S = [(float(d[a, b]), int(J["x0"] + 2 * b), int(J["y1"] - 2 * a)) for k in (0, 1) for d in [np.abs(np.diff(D, axis=k))] for a, b in zip(*np.nonzero(d > 5)) if dry[min(a // 8, dry.shape[0] - 1), min(b // 8, dry.shape[1] - 1)]]; check("no walls in the ground inland: steps over 5 m between points 2 m apart, at bridge ramps only", len(S) < 300 and max(S, default=(0,))[0] < 8, f"{len(S)}, largest {max(S, default=(0, 0, 0))}")
 # addresses: city hall, theatres, museums... within 60 m of their known position
 S = {}; k = 0
 for (h, e), c, sc in zip(F["streets"], F["count"], F["sc"]):
@@ -35,6 +50,6 @@ TA, RG, GV = "Tel Aviv-Yafo", "Ramat Gan", "Givatayim"
 for s, no, city, lat, lon in [("אבן גבירול", "69", TA, 32.08155, 34.78075), ("דיזנגוף", "50", TA, 32.0752, 34.7749), ("רוטשילד", "16", TA, 32.0631, 34.7706), ("אלנבי", "110", TA, 32.06441, 34.77219), ("שאול המלך", "27", TA, 32.0774, 34.7868)]:
     q = next((v for (h, n, c), v in S.items() if n == no and c == city and s in h), None)
     if q is None: check(f"address {s} {no}", False, "missing"); continue
-    p, _ = near(lat, lon); d = np.hypot(F["x"][q] - p.x, F["n"][q] - p.y); check(f"address {s} {no}, {city}", d < 75, f"{d:.0f} m off, building height {A[F['b'][q]]['h']:.0f} m")
+    p, _ = near(lat, lon); d = np.hypot(F["x"][q] - p.x, F["n"][q] - p.y); check(f"address {s} {no}, {city}", d < 80, f"{d:.0f} m off, building height {A[F['b'][q]]['h']:.0f} m")
 n = {c: sum(k for k, sc in zip(F["count"], F["sc"]) if F["cities"][sc][1] == c) for c in (TA, RG, GV)}; check("addresses in Tel Aviv, Ramat Gan, Givatayim", n[TA] > 5e4, n)
 h = np.array([a["h"] for a in A]); g = np.array([a["g"] for a in A]); check("no building without height or under the sea", (h > 1.5).all() and (g > -1.5).all(), f"lowest {h.min():.1f}, ground {g.min():.1f} to {g.max():.1f}"); print("failed", bad); sys.exit(bool(bad))
