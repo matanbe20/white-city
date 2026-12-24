@@ -4,6 +4,23 @@ import math; from tiles import Z; from osm import *; from roads import num
 WANT = dict(circ=["m19166", "w90723265"], tri=["m19141", "w90723261"], sq=["m19165", "w90723278"], shalom=["m19552", "w90837257"], habima=["m31439", "w149522836"], clock=["m7506", "w640627236"], peter=["m6813", "w256604699"], light=["m65933", "w560065217"], dellal=["m13813", "w218656641"])
 MAP = dict(peterNave=103818601, peterTower=1185648014, clockO=640627236, chimney=99814944, fountain=1019049226, amir=1160236534, habimaO=149522836, lightO=560065217)
 ALSO = dict(clock=["m7506", "w640627236"], chimney=["w99814944"], peter=["w103818601", "w256604699", "w1185648014"], light=["w560065216", "w560065217", "w560065218"], amir=["w1160236534"], tri=["w586301544"], habima=["ms122112223_207095ISR"])
+# towers and big buildings (src/towers.js): map outlines in the order the model uses them (ids of buildings when they start with a letter), then buildings to hide besides those that stand inside the outlines
+TOWERS = dict(spiral=(["1421220023"], ["m15625"]), toha1=(["596325030"], ["m9596", "r8376733"]), toha2=(["1551624980"], ["m9650"]), sapir=(["699687111"], []), icon=(["1252559087"], []), aviv=(["503369428", "503512749"], []), menora=(["1588392714", "1588401911", "488918064"], []), harel=(["1575881130", "503088185", "1575881129"], []),
+    atrium=(["363472882", "487924331", "1489683751"], []), gruner=(["164669823", "507674659"], []), sarona=(["509799258", "509799257"], []), electra=(["512052062", "90723266"], []), stadium=(["294628634", "881631534", "1185173931"], []), mall=(["294635033"], []))
+# hotels of the seafront (src/hotels.js), the same way; LEVELS: towers whose steps are mapped as 3D parts, cut into storeys of one shape each
+TOWERS |= dict(dan=(["491790921", "491790917"], []), hilton=(["491906167", "491906169", "491906171"], []), renaissance=(["2589781"], []), sheraton=(["87699880", "491810967", "491872311"], []), herods=(["87699862"], []), crowne=(["87699873"], []), carlton=(["42562436"], []), david=(["90846147"], []), panorama=(["90846144"], []), kempinski=(["1254529617"], []), isrotel=(["90843668"], ["m29700", "m29701"]), opera=(["491273222", "87700339"], []))
+LEVELS = dict(isrotel=(90843668, 3), opera=(87700339, 2))
+def levels(L, base, grow):
+    """[bottom, top, outlines] for every height at which the union of the mapped parts changes"""
+    P = []
+    for i in L.sel(lambda t: t.get("building:part", "no") != "no" or t.get("building", "no") != "no"):
+        t = L.t[i]; h = num(t.get("height")) or 3.3 * num(t.get("building:levels")); lo = num(t.get("min_height")) or (3.3 * num(t.get("building:min_level")) if not t.get("height") else 0)
+        if h > lo and L.g[i].representative_point().within(base.buffer(grow)): P.append((lo, h, L.g[i]))
+    Y = sorted({round(v, 1) for p in P for v in p[:2]}); out = []
+    for a, b in zip(Y, Y[1:]):
+        g = [p[2] for p in P if p[0] <= a + .06 and p[1] >= b - .06]
+        if g and b - a > .3: out.append([a, b, [ring(q) for q in polys(shapely.union_all(g).buffer(.15, join_style="mitre").buffer(-.15, join_style="mitre")) if q.area > 12]])
+    return out
 def ring(g): p = max(polys(g), key=lambda q: q.area); p = shapely.simplify(p, .12); p = shapely.geometry.polygon.orient(p, 1.0); return [[round(x, 2), round(-y, 2)] for x, y in np.asarray(p.exterior.coords)[:-1, :2]]
 if __name__ == "__main__":
     A = json.loads((WORK / "buildings.json").read_text(encoding="utf8")); O = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); by = {a["id"]: i for i, a in enumerate(A)}; L = layer("area"); at = {int(k): i for i, k in enumerate(L.id)}; out = {}
@@ -15,6 +32,13 @@ if __name__ == "__main__":
     for n, k in MAP.items():
         if k in at: out[n] = rec(L.g[at[k]], sorted({by[q] for q in ALSO.get(n, []) if q in by} | ({i for i in shapely.STRtree(O).query(L.g[at[k]], predicate="intersects").tolist() if shapely.intersection(O[i], L.g[at[k]]).area > .7 * O[i].area} if n in ("fountain", "chimney") else set())), num(L.t[at[k]].get("height")) if "height" in L.t[at[k]] else 0)
         else: print("not found", n)
+    OT = shapely.STRtree(O); oa = shapely.area(O)
+    at |= {-int(k): i for k, i in list(at.items()) if k < 0}   # relations carry negative numbers
+    for n, (R, extra) in TOWERS.items():
+        g = [O[by[k]] if k in by else L.g[at[int(k)]] if k.isdigit() and int(k) in at else None for k in R]
+        if any(q is None for q in g): print("not found", n, [k for k, q in zip(R, g) if q is None]); continue
+        u = shapely.union_all(g); q = OT.query(u, predicate="intersects"); inside = q[shapely.area(shapely.intersection(O[q], u)) > (.8 if n == "stadium" else .5) * oa[q]]; out[n] = rec(max(polys(u), key=lambda p: p.area), sorted({int(i) for i in inside} | {by[k] for k in extra if k in by}), 0); out[n]["r"] = [ring(q) for q in g]
+        if n in LEVELS and LEVELS[n][0] in at: out[n]["lv"] = levels(L, L.g[at[LEVELS[n][0]]], LEVELS[n][1])
     # Carmel Market: stalls on both sides of the mapped market street, wherever the houses leave room
     T = shapely.STRtree(O); W = layer("line"); l = next((W.g[i] for i in range(len(W.id)) if W.id[i] == 5013381), None); S = []
     for d in np.arange(6, l.length - 6, 2.7) if l is not None else []:
@@ -23,6 +47,12 @@ if __name__ == "__main__":
             n = np.array([-u[1], u[0]]) * s; f = next((o for o in (2.9, 2.5, 2.1) if not len(T.query(shapely.Point(c + n * (o + .9)), predicate="intersects"))), None)
             if f and int(d / 2.7) % 9 != 4: x, y = c + n * f; S.append([round(x, 2), round(float(Z([x], [y])[0]) + .13, 2), round(-y, 2), round(math.atan2(-n[1], -n[0]), 3)])
     if S: out["market"] = dict(ring=[], x=round(np.mean([s[0] for s in S]), 1), z=round(np.mean([s[2] for s in S]), 1), g=0, h=0, hide=[], at=S)
-    P = layer("point"); k = next((i for i in range(len(P.t)) if P.t[i].get("wikidata") == "Q6596651"), None)
+    P = layer("point"); se = shapely.boundary(sea()); T = shapely.STRtree(O); gu, hi = [], []   # lifeguard huts, facing the water
+    for g in L.geo(lambda t: t.get("emergency") == "lifeguard" and t.get("building")):
+        c = g.centroid; q = shapely.shortest_line(c, se).coords[1]; gu.append([round(c.x, 2), round(float(Z([c.x], [c.y])[0]) + .1, 2), round(-c.y, 2), round(math.atan2(q[0] - c.x, -(q[1] - c.y)), 3)]); hi += [int(i) for i in T.query(g, predicate="intersects") if O[i].area < 200]
+    if gu: out["guards"] = dict(ring=[], x=gu[0][0], z=gu[0][2], g=0, h=0, hide=sorted(set(hi)), at=gu)
+    k = next((i for i in range(len(P.t)) if P.t[i].get("man_made") == "crane" and "נמל" in P.t[i].get("name", "")), None)
+    if k is not None: p = P.g[k]; out["crane"] = dict(ring=[], x=round(p.x, 2), z=round(-p.y, 2), g=2.6, h=0, hide=[])
+    k = next((i for i in range(len(P.t)) if P.t[i].get("wikidata") == "Q6596651"), None)
     if k is not None: p = P.g[k]; out["rising"] = dict(ring=[], x=round(p.x, 2), z=round(-p.y, 2), g=round(float(Z([p.x], [p.y])[0]) + .13, 2), h=15, hide=[])
     OUT.mkdir(parents=True, exist_ok=True); (OUT / "landmarks.json").write_text(json.dumps(out, separators=(",", ":"))); print({n: (len(v["ring"]), v["g"], v["h"], v["hide"]) for n, v in out.items()})

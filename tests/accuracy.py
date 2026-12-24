@@ -8,7 +8,7 @@ def check(name, ok, got):
 def near(lat, lon, r=45): x, y = to_m.transform(lon, lat); p = shapely.Point(x - OX, y - OY); i = T.query(p.buffer(r), predicate="intersects"); return p, i
 # published heights (Wikidata) against the survey, for towers inside Tel Aviv-Yafo, where the pipeline does not use them. Matched by the building's identity in OpenStreetMap, not by height; buildings that took their height from this same list are left out
 bad_items = {"Q9141733", "Q131338833", "Q20501898"}   # 377 m is feet; the other two are not finished
-B = json.loads((RAW / "wikidata_heights.json").read_text(encoding="utf8"))["results"]["bindings"]; seen, E = set(), []
+B = json.loads((RAW / "wikidata_heights.json").read_text(encoding="utf8"))["results"]["bindings"]; seen, E, FL = set(), [], []
 from osm import layer; L = layer("area"); cl = lambda n: re.sub(r"[^a-z0-9\u05d0-\u05ea]+", " ", re.sub(r"\(.*?\)|building|hotel", " ", (n or "").lower())).strip(); O = {}
 for k in L.sel(lambda t: "building" in t):   # the outline that carries the item's own id or name
     t = L.t[k]
@@ -19,12 +19,28 @@ for b in B:
     f = float(b.get("f", {}).get("value", 0))
     if q in seen or q in bad_items or not 60 <= h <= 300 or k is None or f and not 2.4 < h / f < 7: continue   # the same sanity rule as in the pipeline: a published height with impossible storeys counts a mast or is a mistake
     seen.add(q); g = L.g[k]; i = [j for j in T.query(g, predicate="intersects") if shapely.intersection(G[j], g).area > .4 * min(G[j].area, g.area) and A[j]["city"] == "Tel Aviv-Yafo"]
-    if i and not any(A[j]["e"] & 32 for j in i): j = max(i, key=lambda j: A[j]["h"]); E.append((b["iLabel"]["value"], h, A[j]["h"]))
+    if i and not any(A[j]["e"] & 32 for j in i): j = max(i, key=lambda j: A[j]["h"]); E.append((b["iLabel"]["value"], h, A[j]["h"])); FL += [(b["iLabel"]["value"], f, A[j]["fl"])] if f else []
 d = np.array([o - h for _, h, o in E]); ok = np.abs(d) < np.maximum(8, .07 * np.array([h for _, h, _ in E])); print("     outside 7 %:", [(n[:26], round(h), round(o)) for (n, h, o), g in zip(E, ok) if not g]); check(f"{len(E)} published tower heights in Tel Aviv: at least 80 % within 7 %, median error under 4 m", ok.mean() >= .8 and np.median(np.abs(d)) < 4, f"{ok.mean():.0%} within, median error {np.median(np.abs(d)):.1f} m")
+r = np.array([o / f for _, f, o in FL]); ok = np.abs(r - 1) < .2; print("     floors off by more than a fifth:", [(n[:24], int(f), int(o)) for (n, f, o), g in zip(FL, ok) if not g]); check(f"floors of {len(FL)} published towers: at least 70 % within a fifth", ok.mean() >= .7, f"{ok.mean():.0%}")
+n = [a["id"] for a in A if a["h"] > 60 and a["h"] / max(a["fl"], 1) > 5.2]; check("no tower with storeys over 5.2 m", not n, n[:6])
+W, m = np.load(WORK / "water.npy"), json.loads((WORK / "dem.json").read_text()); w = lambda x, y: float(W[int((m["y1"] - y) / m["water"]), int((x - m["x0"]) / m["water"])]); q = [w(-650, 927), w(1864, 9315)]; check("the marinas of Tel Aviv and Herzliya lie at sea level: -0.5 to 0.5 m", all(-.5 < v < .5 for v in q), [round(v, 2) for v in q]); from osm import sea; check("the old port of Jaffa is open sea", shapely.contains_xy(sea(), -2330, -2790), "")
+v = np.concatenate([(lambda t: t["gV"][t["gC"] == 13])(np.load(f)) for f in (WORK / "tiles").glob("*.npz")]); d = v[:, 2] - Z(v[:, 0], v[:, 1]); q = v[d.argmax()]; check("no water standing in the air: at most 5 m over the ground beside it", d.max() < 5, f"{d.max():.1f} m at {q.round().tolist()}")
 q = max((a["h"] for j in T.query(shapely.Point(1385, -666).buffer(20), predicate="intersects") for a in [A[j]]), default=0); check("Azrieli Sarona stands: 238 m", abs(q - 238) < 17, f"{q:.0f} m"); p, i = near(32.083333, 34.803889, 60); k = max(i, key=lambda k: A[k]["h"]); check("Moshe Aviv Tower, Ramat Gan: 244 m (published height, used by the pipeline)", abs(A[k]["h"] - 244) < 12, f"{A[k]['h']:.0f} m {A[k]['id']}")
 for i, h in [("m19151", 40), ("m31607", 40), ("m23862", 20)]:
     k = next((k for k, a in enumerate(A) if a["id"] == i), None)
     if k is not None: check(f"podium {i} ({A[k]['name']}) is not a tower: under {h} m", A[k]["h"] < h, f"{A[k]['h']:.0f} m")
+if any(a["id"].startswith("g") for a in A):   # Ramat Gan's own records: local build only
+    q = F and [A[j]["fl"] for j in T.query(shapely.Point(4165, 1217).buffer(40), predicate="intersects")]; check("Jabotinsky 112, Ramat Gan, has its 17 floors (seen in street photographs)", 17 in q, sorted(q))
+N, K, PK = [], [], []   # the street network, parked cars
+for f in (WORK / "traffic").glob("*.json"): q = json.loads(f.read_text(encoding="utf8")); N += q["graph"]; PK.append(np.load(f.with_suffix(".npz"))["cars"])
+PK = np.concatenate(PK); e = lambda p: (p[0], p[1]); st, en = set(), set()
+for r in N: st.add(e(r["p"][0])); en.add(e(r["p"][-1])); (None if r["d"] else (st.add(e(r["p"][-1])), en.add(e(r["p"][0]))))
+check("the street network holds together: under 3 % of all ends lead nowhere", len(en - st) / len(en) < .03, f"{len(en - st) / len(en):.1%} of {len(en)}")
+i = T.query(shapely.points(PK[:, :2]), predicate="within")[0]; check("no parked car stands inside a building: under 0.1 %", len(set(i)) / len(PK) < .001, f"{len(set(i))} of {len(PK)}")
+LP = np.concatenate([q for f in (WORK / "tiles").glob("*.npz") if len(q := np.load(f)["lamps"])]); MP = np.concatenate([np.array(r["p"])[:, :2] for r in N if r["t"] in (2, 3, 4) and not r["z"]]); far = (cKDTree(LP[:, :2]).query(MP)[0] > 34).mean(); check("main streets are lit: under 4 % of their points lie over 34 m from a lamp", far < .04, f"{far:.1%}")
+kt = cKDTree(PK[:, :2]); c = sum(1 for a, b in kt.query_pairs(1.7)); check("no parked car stands in another", c == 0, c)
+for n, lanes, (w0, s0, e0, n0) in [("איילון דרום", 3, (1000, -1500, 3000, 3000)), ("שדרות רוטשילד", 1, (-900, -2500, 800, -400))]:
+    q = [r for r in N if n in r["n"][0] and w0 < r["p"][0][0] < e0 and s0 < r["p"][0][1] < n0]; ln = [sum(np.hypot(*np.diff(np.array(r["p"])[:, :2], axis=0).T)) for r in q]; ok = sum(l for l, r in zip(ln, q) if r["d"] == 1 and r["l"] >= lanes) / max(sum(ln), 1); check(f"{n} in the city: one way with at least {lanes} lanes on 80 % of its length", ok > .8, f"{ok:.0%} of {sum(ln) / 1000:.1f} km")
 for i, lo, hi in [("m64468", 55, 66), ("m29701", 95, 108)]:
     k = next((k for k, a in enumerate(A) if a["id"] == i), None)   # these numbers exist only in the municipal build
     if k is not None: check(f"tower {i} (City Hall 62 m, Isrotel 104 m)", lo < A[k]["h"] < hi, f"{A[k]['h']:.0f} m")

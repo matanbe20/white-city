@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, attribute, texture, int, vec2, vec3, vec4, float, floor, fract, mix, step, smoothstep, clamp, max, min, abs, dot, normalize, positionWorld, cameraPosition, cameraViewMatrix, fwidth, varying, property, mx_noise_float, mx_worley_noise_float, exp, dFdx, dFdy, cross, positionView, select, sin } from 'three/tsl';
 import { U } from './env.js'; import { skyVis, lampLight } from './sky_occ.js';
-// classes: road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed
+// classes: road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper
 // rings where drops land in puddles
 const ripple = (p, d) => { const one = (s, o) => { const q = p.mul(s).add(o), i = floor(q), h = fract(sin(dot(i, vec2(127.1, 311.7))).mul(43758.5)), f = fract(q).sub(.5).sub(vec2(h, fract(h.mul(57.3))).sub(.5).mul(.4)), a = fract(U.time.mul(1.6).add(h.mul(9))), r = f.length(), x = r.sub(a.mul(.34)); return f.div(max(r, .02)).mul(sin(x.mul(70))).mul(exp(abs(x).mul(-26))).mul(a.oneMinus()); }; const g = one(2.6, 0).add(one(4.1, 7.3)).mul(.10).mul(U.rain).mul(smoothstep(26, 8, d)); return vec3(g.x, 0, g.y); };
 export function groundMaterial(tex) {
@@ -30,6 +30,8 @@ export function groundMaterial(tex) {
       .ElseIf(c.lessThan(11.5), () => { col.assign(vec3(.05, .28, .36)); rough.assign(.08); k.assign(0); })
       .ElseIf(c.lessThan(12.5), () => { col.assign(vec3(.34, .10, .07)); })
       .ElseIf(c.lessThan(13.5), () => { const el = cameraPosition.sub(P).normalize().y; col.assign(mix(vec3(.018, .032, .026), vec3(.030, .050, .024), smoothstep(.45, .04, el).mul(n2.mul(.35).add(.75)))); spec.assign(mix(.11, .80, smoothstep(.06, .5, el))); rough.assign(.10); k.assign(0); const w = vec2(mx_noise_float(P.xz.mul(1.3).add(U.time.mul(.6))), mx_noise_float(P.xz.mul(1.7).sub(U.time.mul(.5)))); bx.assign(vec3(w.mul(.05), 1)); k.assign(1); })
+      .ElseIf(c.greaterThan(32.5), () => { col.assign(vec3(.29, .28, .26).mul(n2.mul(.25).add(.95))); rough.assign(.95); k.assign(.2); }) // sleepers
+      .ElseIf(c.greaterThan(31.5), () => { col.assign(vec3(.30, .285, .27)); rough.assign(.32); k.assign(0); }) // rails
       .ElseIf(c.greaterThan(30.5), () => { const rp = sin(P.x.mul(2.1).add(n1.mul(5)).add(P.z.mul(.35))).mul(.06); col.assign(vec3(.46, .40, .28).mul(rp.add(1)).mul(n1.mul(.1).add(1))); rough.assign(.7); k.assign(0); }) // sand under shallow water
       .ElseIf(c.greaterThan(29.5), () => { col.assign(mix(vec3(.32, .11, .07), vec3(.10, .20, .26), step(.05, n3)).mul(lay(4, 1.2).mul(.4).add(.6))); rough.assign(.95); }) // soft floor of playgrounds
       .ElseIf(c.greaterThan(28.5), () => { const t = lay(6, 3.1), dry = smoothstep(-.35, .35, n1.add(n2.mul(.35)).add(n3.mul(.5))); col.assign(mix(vec3(.300, .235, .150), mix(vec3(.105, .125, .045), vec3(.235, .205, .095), n2.mul(.5).add(.5)), dry).mul(t.g.mul(.6).add(.4))); rough.assign(1); }) // open land: sandy red soil, dry grass

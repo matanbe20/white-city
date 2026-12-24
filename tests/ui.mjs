@@ -2,7 +2,7 @@
 import { chromium } from 'playwright'; const only = process.argv[2]?.split(',');
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1600, height: 900 } }); let bad = 0; const log = []; p.on('console', m => m.type() === 'error' && log.push(m.text().slice(0, 300))); p.on('pageerror', e => log.push('PAGE ' + e.message));
 const ok = (n, v, got = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'FAIL', n, got); }, wait = ms => p.waitForTimeout(ms), run = n => !only || only.includes(n);
-await p.goto('http://localhost:5179/?v=dizengoff'); await p.waitForFunction(() => window.app?.ready, null, { timeout: 90000 }); await p.waitForFunction(() => app.find.d, null, { timeout: 30000 });
+await p.goto((process.env.URL || 'http://localhost:5179/') + '?v=dizengoff'); await p.waitForFunction(() => window.app?.ready, null, { timeout: 90000 }); await p.waitForFunction(() => app.find.d, null, { timeout: 30000 });
 const settle = () => p.waitForFunction(() => !app.tiles.pending && !app.go.pending, null, { timeout: 30000 }).catch(() => ok('tiles settle', false));
 if (run('search')) {
   // query, words the first hit must contain, its city or kind, known position (lat, lon), tolerance in metres

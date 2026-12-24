@@ -12,13 +12,17 @@ if __name__ == "__main__":
             a, g = f["attributes"], f.get("geometry") or {}
             if not isinstance(g.get("x"), float) or not a["ms_bayit"] or re.fullmatch(r"\d*", (a["t_rechov"] or "").strip()): continue
             s = a["t_rechov"].strip(); Q.append((s, EN.get(s) or (a["t_rechov_eng"] or "").strip().title(), f"{a['ms_bayit']}{(a['knisa'] or '').strip()}", g["x"] - OX, g["y"] - OY, "Tel Aviv-Yafo"))
+        if muni_read.RG:
+            for f in muni_read.features("rg_numbers"):
+                a, g = f["attributes"], f.get("geometry") or {}; s = (a["STREET_NAM"] or "").strip()
+                if isinstance(g.get("x"), float) and a["BLDG_NUM"] and s and not re.fullmatch(r"\d*", s): Q.append((s, EN.get(s, ""), f"{a['BLDG_NUM']}{(a['BLDG_LETT'] or '').strip()}", g["x"] - OX, g["y"] - OY, "Ramat Gan"))
     X, Y = [], []
     for L in (P, AR):
         for i in L.sel(lambda t: t.get("addr:housenumber") and t.get("addr:street")): X.append(L.g[i].representative_point()); Y.append(L.t[i])
     ct = np.full(len(X), "", object)
     for k, z in C.items(): shapely.prepare(z); ct[shapely.contains(z, np.array(X, object))] = k
     for p, t, k in zip(X, Y, ct):
-        if k == "Tel Aviv-Yafo" and MUNI or not k: continue
+        if k == "Tel Aviv-Yafo" and MUNI or k == "Ramat Gan" and muni_read.RG or not k: continue
         s = t.get("addr:street:he") or t["addr:street"]; Q.append((s, t.get("addr:street:en") or EN.get(s, "" if he(s) else s), t["addr:housenumber"], p.x, p.y, k))
     xy = np.array([(q[3], q[4]) for q in Q]); near = T.query_nearest(shapely.points(xy), max_distance=18, all_matches=False); own = np.full(len(Q), -1); own[near[0]] = near[1]; S = collections.defaultdict(dict)
     for q, b in zip(Q, own): S[(q[5], q[0])].setdefault(q[2], (int(b), round(q[3]), round(q[4]), q[1]))

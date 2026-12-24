@@ -5,7 +5,7 @@ const NAME = 'white-city', BASE = `/${NAME}/`, S = 'data/site_open', D = 'dist',
 const files = d => fs.readdirSync(d, { withFileTypes: true, recursive: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name));
 const find = JSON.parse(zlib.gunzipSync(fs.readFileSync(`${S}/tiles/find.bin`))); if (find.muni.some(Boolean)) stop('the open build holds municipal buildings');
 fs.rmSync(D, { recursive: true, force: true }); sh('npx vite build', { env: { ...process.env, SITE_BASE: BASE } });
-for (const d of ['tex', 'basis', 'licenses']) fs.cpSync(`public/${d}`, `${D}/${d}`, { recursive: true }); for (const d of ['tiles', 'load']) fs.cpSync(`${S}/${d}`, `${D}/${d}`, { recursive: true }); fs.writeFileSync(`${D}/.nojekyll`, '');
+for (const d of ['tex', 'basis', 'licenses', 'people']) fs.cpSync(`public/${d}`, `${D}/${d}`, { recursive: true }); for (const d of ['tiles', 'load']) fs.cpSync(`${S}/${d}`, `${D}/${d}`, { recursive: true }); fs.writeFileSync(`${D}/.nojekyll`, '');
 // nothing in dist may equal a file made with municipal data, apart from what does not depend on it
 const same = files(`${D}/tiles`).filter(f => { const g = path.join('public/tiles', path.relative(`${D}/tiles`, f)); return fs.existsSync(g) && fs.statSync(g).size === fs.statSync(f).size && fs.readFileSync(g).equals(fs.readFileSync(f)); });
 const L = files(D), big = L.filter(f => fs.statSync(f).size > 95e6), mb = L.reduce((s, f) => s + fs.statSync(f).size, 0) / 1e6; if (big.length) stop('files over 95 MB: ' + big); if (mb > 950) stop(`${mb.toFixed(0)} MB is too much for GitHub Pages`);

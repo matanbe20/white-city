@@ -15,15 +15,31 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Streets were too wide: a third of the surveyed street trees and lamps near a street stood on our asphalt and were thrown out. Widths now follow them.
 - Also fixed: number keys could put the camera under the street in places not loaded yet; a build with missing tiles went through unnoticed (it stops now, and a test checks); starting from the overhead view never finished loading; garden paths looked like cracked asphalt; trees stood on paths.
 
+## Milestone 4: towers, Ramat Gan and the seafront (24 December 2026)
+- Towers by hand: Azrieli Spiral, ToHa 1 and 2, Moshe Aviv, Sapir, Menora, Harel, Icon, Atrium, Azrieli Sarona, Electra; also the Gruner building, Ramat Gan stadium and Ayalon Mall. Cleaner glass on all other glass towers, tower crowns that glow at night.
+- Ramat Gan from the city's own list (local build): outlines, floors, years, 12,800 house numbers, tree canopies, roof tones. The block around Jabotinsky 112 checked against street photographs.
+- Seafront: hotels Dan (with Agam's rainbow front), Hilton, Renaissance, Sheraton, Herods, Crowne Plaza, Carlton, InterContinental, Dan Panorama, Kempinski, Isrotel Tower, Opera Tower; lifeguard huts, parasols, about 1,000 boats in three harbours, the wooden deck and the old crane of Tel Aviv port, Jaffa's port with its piers.
+- Streets of different widths now taper into each other instead of bulging; 867 flights of real steps.
+- Mistakes found and corrected: marinas filled with water up to 45 m high, piers that followed the sea floor, towers listed with the floors of their podium (storeys of up to 26 m). `tests/accuracy.py` now checks for each; floor counts agree with 97 % of 31 published towers.
+
+## Milestone 5: traffic, people and driving (24 December 2026)
+- Cars, taxis, buses and vans on the mapped street network (42,800 pieces, 1,180 junctions with lights): lanes, one-way streets, red lights, giving way in one-lane streets, merging on the Ayalon. 600,000 parked cars, also in car parks.
+- People on the pavements and in the parks, more of them on shopping streets and in the evening.
+- Driving with real car physics: button "Drive a car", walls and landmarks stop it, bridges carry it, km/h.
+- Raised medians between the carriageways of the big streets (Ibn Gabirol, Shaul HaMelech and others), parking on the right side of one-way streets, the yellow line on the right edge of highways.
+- Rails with sleepers, trains along the Ayalon, trams of the light rail.
+- Night: headlights, a soft glow on every street, lamps filled in on main streets that had gaps.
+- Mistakes found and corrected: cars braked too late for red lights above 32 km/h, 2,600 parked cars stood in or against walls and 1,200 in each other at tile borders, 11 towers had pieces hanging in the air because their main body was dropped (Toyota Tower), 12 more stood at a guessed place although the map knows it (Suzuki Tower), 217 trees and some walkers stood on railway tracks, 17,700 street lamps on medians were thrown out; in the open build all ordinary buildings disappeared because a shader condition was nested too deep (found before publishing; the tests now fail on graphics errors).
+- Tests: `tests/traffic.mjs` and `tests/drive.mjs`; `tests/accuracy.py` also checks the street network and the parked cars.
+
 ## Known problems
-- Street edges bulge in places where the width changes from one mapped piece to the next (seen on Rothschild).
-- Old Jaffa's stairs are slopes, and its port is not modelled.
-- Tel Aviv port's deck and the Yarkon bridges are not modelled. Side alleys of Carmel Market have no stalls.
-- Ramat Gan and Givatayim: most heights estimated, few house numbers, too few trees.
-- Single hitches of up to 0.28 s when flying very fast. No mid-range graphics card tested.
-- Some glass towers may stay dark at night (seen once at Azrieli Sarona, not checked again since its tower was rebuilt).
+- Givatayim: most heights estimated, few house numbers, too few trees (no public city data found).
+- Side alleys of Carmel Market have no stalls. The Yarkon bridges are plain decks.
+- The promenade has no railings or its wave pattern yet.
+- Single hitches of up to 49 ms when flying very fast. No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
+- No bus lines, bus stops or station buildings of the railway yet; the timetable is invented.
 
 ## Next
-Beaches, port and bridges, then traffic, people and driving, night, quality presets.
+Quality presets and a lighter Rothschild Boulevard; more of the night. Then, as asked by the owner: Rabin Square and all of Ibn Gabirol Street, the rest of the seafront, Ramat Gan National Park and the Safari.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

@@ -7,7 +7,7 @@ const bytes = a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
 function pack(file, far) {
   const b = fs.readFileSync(path.join(far ? WORK + '/raw_far' : RAW, file)), ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.length); const n = new DataView(ab).getUint32(0, true), meta = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 4, n)));
   let o = 4 + n; const A = {}; for (const [k, [t, c, l]] of Object.entries(meta.a)) { A[k] = new T[t](ab, o, c * l); o += A[k].byteLength; o += (4 - o % 4) % 4; }
-  const chunks = [], H = { i: meta.i, j: meta.j, c: meta.c, top: meta.top, lo: meta.lo, hi: meta.hi, graph: meta.graph, far: meta.far, b: {} }; let at = 0;
+  const chunks = [], H = { i: meta.i, j: meta.j, c: meta.c, top: meta.top, lo: meta.lo, hi: meta.hi, graph: meta.graph, walks: meta.walks, far: meta.far, b: {} }; let at = 0;
   const add = (k, u8, info) => { H.b[k] = { o: at, l: u8.length, ...info }; chunks.push(u8); at += u8.length; const p = (4 - at % 4) % 4; if (p) { chunks.push(new Uint8Array(p)); at += p; } };
   const vtx = (k, u8, count, stride) => add(k, E.encodeVertexBuffer(u8, count, stride), { n: count, s: stride });
   const idx = (k, a) => add(k, E.encodeIndexBuffer(bytes(a), a.length, 4), { n: a.length });

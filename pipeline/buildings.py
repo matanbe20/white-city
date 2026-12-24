@@ -57,7 +57,7 @@ def gather(dem):
     a = layer("area"); C = cities(); B = []; bi = a.sel(lambda t: t.get("building", "no") not in ("no", "roof", "demolished", "construction") and num(t.get("layer")) >= 0 and t.get("location") != "underground"); pi = a.sel(lambda t: t.get("building:part", "no") not in ("no",) and f0(t.get("height", num(t.get("building:levels")) * 3.4 or np.nan)) > 2)
     G = a.g[bi]; keep = shapely.area(G) > 9; bi, G = bi[keep], G[keep]
     def new(g, **k): return dict(g=g, c=shapely.centroid(g), id="", h=0., fl=0., y=0, use=0, shed=0, pil=0, est=0, name="", t={}, **{**dict(lo=np.nan), **k}) if False else {**dict(g=g, c=shapely.centroid(g), id="", h=0., fl=0., y=0, use=0, shed=0, pil=0, est=0, name="", lo=np.nan, muni=0, osm=-1, hh=0.), **k}
-    used = np.zeros(len(G), bool)
+    used = np.zeros(len(G), bool); kept = {}
     if MUNI:
         mg, MA = muni_read.buildings(); kind = np.array([m["t_sug_mivne"] or "" for m in MA]); ok = (shapely.area(mg) > 9) & (kind != "תחנת אוטובוס"); mg, MA = mg[ok], [m for m, k in zip(MA, ok) if k]; T = shapely.STRtree(mg); p, q = T.query(G, predicate="intersects"); s = shapely.area(shapely.intersection(G[p], mg[q])); own = np.bincount(p, s, len(G)) / shapely.area(G); used = own > .25; best = {}
         for x, y, z in zip(p, q, s):
@@ -85,15 +85,45 @@ def gather(dem):
             else: o["h0"] = h; o["h"] = b; o["fl"] = fl if real and 2.6 < b / fl < 6.5 else max(1, round(b / 4)); o["est"] |= 2; o["pod"] = 1; low += 1
         print("heights counted from the street", moved, "outlines without a building above ground", gone)
         assert len(B) == len(MA); print("plots split into podium and tower", split, "plots that are only a podium", low); B = [o for o in B if not o.pop("gone")]
+    if muni_read.RG:   # Ramat Gan's own survey: true outlines, floors, years. The map keeps what it knows better: towers with a height or 3D parts
+        rg, RA = muni_read.ramat_gan(); T = shapely.STRtree(rg); PB = shapely.STRtree(pt := shapely.point_on_surface(a.g[pi])); tall = np.array([f0(a.t[k].get("height")) > 0 and f0(a.t[k].get("height")) > 25 or num(a.t[k].get("building:levels")) > 13 for k in bi]); tp = np.array([f0(a.t[k].get("height"), num(a.t[k].get("building:levels")) * 3.4) > 25 for k in pi]); x, y = PB.query(G, predicate="contains"); tall[x[tp[y]]] = True
+        p, q = T.query(G, predicate="intersects"); s = shapely.area(shapely.intersection(G[p], rg[q])); cov = np.bincount(p, s, len(G)) / shapely.area(G); m = tall[p]; own = np.bincount(q[m], s[m], len(rg)) > .5 * shapely.area(rg); best = {}; extra = {}
+        for x, y, z in zip(p, q, s):
+            if tall[x]:
+                if z > .4 * shapely.area(rg[y]) and z > extra.get(x, (0, 0))[1]: extra[x] = (y, z)
+            elif z > .5 * shapely.area(rg[y]) and z > best.get(y, (0, 0))[1]: best[y] = (x, z)
+        n0 = len(B)
+        for i, (g, m) in enumerate(zip(rg, RA)):
+            if own[i]: continue
+            fl = m["fl"]; B.append(new(g, id=m["id"], rg=m, fl=fl, h=fl * 3.2 + (1.5 if fl > 1 else .6) if fl else 0., y=m["y"], use=m["use"], name=m["name"], addr=m["addr"], tname=["", ""], biz=m["biz"], est=0 if not fl else 2, osm=int(bi[best[i][0]]) if i in best else -1))
+        for x, (y, z) in extra.items(): kept[int(bi[x])] = RA[y]
+        used |= (cov > .25) & ~tall; print("Ramat Gan's survey", len(B) - n0, "towers kept from the map", int((tall & (cov > .25)).sum()), "map outlines replaced", int(((cov > .25) & ~tall).sum()))
     for i in np.nonzero(~used)[0]: B.append(new(G[i], id=("r" if a.id[bi[i]] < 0 else "w") + str(abs(a.id[bi[i]])), osm=int(bi[i])))
     for o in B:
         if o["osm"] < 0: continue
-        t = a.t[o["osm"]]; b = t.get("building"); o["use"] = o["use"] or USE.get(b, 0) or (2 if t.get("office") else 3 if t.get("shop") else 5 if t.get("amenity") in ("school", "place_of_worship", "hospital", "university", "community_centre", "townhall") else 0); o["name"] = t.get("name", "") or o["name"]; o["tname"] = [t.get("name:en", ""), t.get("name:he", "")]; o["addr"] = [t.get("addr:street", ""), t.get("addr:housenumber", "")]
+        if k := kept.get(o["osm"]): o["y"] = o["y"] or k["y"]; o["biz"] = k["biz"]
+        t = a.t[o["osm"]]; b = t.get("building"); o["use"] = o["use"] or USE.get(b, 0) or (2 if t.get("office") else 3 if t.get("shop") else 5 if t.get("amenity") in ("school", "place_of_worship", "hospital", "university", "community_centre", "townhall") else 0); o["name"] = t.get("name", "") or o["name"]; o["tname"] = [t.get("name:en", ""), t.get("name:he", "")]; o["addr"] = [t.get("addr:street", ""), t.get("addr:housenumber", "")] if t.get("addr:housenumber") or "addr" not in o else o["addr"]
         o["y"] = o["y"] or (int(num(t.get("start_date", "0")[:4])) if t.get("start_date") else 0); th, tl = f0(t.get("height")), num(t.get("building:levels")); th = th if th > 2 else np.nan
         if o["muni"]:     # finished after the 2019 survey: the map knows better
             if np.isfinite(th) and th > max(o["h"] * 1.3 + 6, 25) or (o["h"] < 2 and tl): o["h"] = th if np.isfinite(th) else tl * 3.2 + 1.5; o["fl"] = tl or round(o["h"] / 3.5); o["est"] |= 2
+        elif o.get("rg"):   # the city counts the floors, the map may have measured them
+            if o["rg"]["sure"]: o["h"], o["est"] = (th, 0) if np.isfinite(th) and 2.6 < th / o["fl"] < 5 else (o["h"], 2)
+            elif tl or np.isfinite(th): o["fl"], o["h"] = tl, th if np.isfinite(th) else tl * 3.2 + (1.5 if tl > 1 else .6); o["est"] = 0 if np.isfinite(th) else 2
         else: o["fl"], o["h"] = tl, th if np.isfinite(th) else tl * 3.2 + (1.5 if tl > 1 else .6) if tl else 0; o["est"] |= 0 if np.isfinite(th) else 2
         o["shed"] = o["shed"] or int(b in ("shed", "greenhouse", "tent", "carport", "container", "cabin"))
+    # a building mapped as its base, with the tower above it as a part of its own: the tower gives height, floors, colour and material
+    PX = a.g[pi]; PQ = shapely.STRtree(PX); own = {o["osm"] for o in B}; grown = 0
+    for o in B:
+        if o["muni"] or o["osm"] < 0 or o["g"].area < 60: continue
+        near = o["g"].buffer(2); L = []
+        for i in PQ.query(near, predicate="intersects"):
+            if (pi[i] != o["osm"] and pi[i] in own) or shapely.area(shapely.intersection(PX[i], near)) < .75 * PX[i].area or PX[i].area < 40: continue
+            t = a.t[pi[i]]; lv = num(t.get("building:levels")); h = f0(t.get("height")); L.append((h if h > 0 else lv * 3.4, lv, h > 0, t, PX[i].area))
+        if not L: continue
+        top = max(l[0] for l in L); big = max(L, key=lambda l: l[4] * l[0]); T0 = a.t[o["osm"]]
+        if top > o["h"] * 1.15 + 3: o["h"], o["fl"] = top, max(l[1] for l in L if l[0] > .8 * top) or round(top / 3.5); o["est"] = o["est"] & ~2 | (0 if any(l[2] for l in L if l[0] == top) else 2); grown += 1
+        o["look"] = {k: big[3][k] for k in ("building:colour", "building:material") if k in big[3] and k not in T0}
+    print("buildings that got the height of their mapped tower", grown)
     # published heights (Wikidata, CC0) for buildings whose height nobody measured
     W, seen = {}, 0; cl = lambda n: re.sub(r"[^a-z0-9\u05d0-\u05ea]+", " ", re.sub(r"\(.*?\)|building|hotel", " ", (n or "").lower())).strip()
     for b in json.loads((RAW / "wikidata_heights.json").read_text(encoding="utf8"))["results"]["bindings"] if (RAW / "wikidata_heights.json").exists() else []:
@@ -131,13 +161,13 @@ def gather(dem):
     lz = shapely.STRtree(lu := a.g[(lk := a.sel(lambda t: t.get("landuse") in ("industrial", "commercial", "retail")))]); lt = [a.t[k]["landuse"] for k in lk]; z = {}
     for x, y in zip(*lz.query(P, predicate="within")): z[x] = lt[y]
     for i, o in enumerate(B):
-        o["ang"] = 0.; o["shop"] = int(shop[i] > 0); fl = o["fl"]; k = o["h"] / fl if fl else 0
-        if not 2.6 <= k <= 6.5 or o["area"] < 30: o["fl"] = max(1, round((o["h"] - (2.5 if o["h"] > 9 else .4)) / 3.15)); o["est"] |= 8 if fl else 0
+        o["ang"] = 0.; o["shop"] = int(shop[i] > 0 or o.pop("biz", 0) > 0); o.pop("rg", 0); fl = o["fl"]; k = o["h"] / fl if fl else 0
+        if not 2.6 <= k <= (4.8 if o["h"] > 60 else 6.5) or o["area"] < 30: o["fl"] = max(1, round((o["h"] - (2.5 if o["h"] > 9 else .4)) / (3.75 if o["h"] > 60 else 3.15))); o["est"] |= 8 if fl else 0   # towers: storeys of 3.75 m, halls and plant floors included
         if not o["y"] and "hy" in o and d[i, 2] >= 160 and o["fl"] <= 5: o["y"] = o["hy"]; o["est"] |= 1
         if not o["y"]: o["y"] = (int(my[i]) if o["fl"] < 9 else 1998) if d[i, 2] < 160 else 1967 if o["fl"] <= 5 else 1980 if o["fl"] <= 9 else 2006; o["est"] |= 1   # far from any known year: most walk-ups went up in the 1950s to 70s
         if not o["use"] and z.get(i) and o["area"] > 250: o["use"] = {"industrial": 4 if o["fl"] < 6 else 2, "commercial": 2, "retail": 3}[z[i]]
         if not o["use"] and not o["shed"] and o["area"] > 60: o["use"] = 1
-        o["st"] = style(o); t = a.t[o["osm"]] if o["osm"] >= 0 else {}; o["rgb"] = 0; mt = t.get("building:material", "")
+        o["st"] = style(o); t = {**a.t[o["osm"]], **o.pop("look", {})} if o["osm"] >= 0 else {}; o["rgb"] = 0; mt = t.get("building:material", "")
         if mt in ("glass", "mirror") and o["h"] > 14: o["st"] = "glass"
         if c := t.get("building:colour"):
             try: o["rgb"] = 1 + sum((v >> 3) << s for v, s in zip(ImageColor.getrgb(c.strip()), (10, 5, 0)))
@@ -158,6 +188,18 @@ def gather(dem):
         if o["h"] > 45 and o["area"] > 3000 and o["est"] & 34 and inside(o["g"], k, o["h"]): o["h"] = min(o["h"], max(11., 4. * min(o["fl"], 4))); o["fl"] = min(o["fl"], 4) or 3; o["est"] = (o["est"] | 2) & ~32; o.pop("mid", 0); o.pop("h0", 0); plots += 1
     print("plots lowered to the base of their towers", plots)
     PG = a.g[pi]; PT = [a.t[k] for k in pi]; T = shapely.STRtree(PG); used = 0; own = {o["osm"] for o in B if not o["muni"]}   # pieces that are also buildings of their own already stand
+    OI = [i for i in bi if f0(a.t[i].get("height"), 0) > 30 or num(a.t[i].get("building:levels")) > 8]; OG = a.g[OI]; OT = shapely.STRtree(OG); bodies = placed = 0
+    def body(o):   # mapped outlines of towers that stand on this plot, as (outline, height, tags)
+        near = o["g"].buffer(2); R = []
+        for i in OT.query(near, predicate="intersects"):
+            t = a.t[OI[i]]; g = OG[i]
+            if OI[i] not in own and shapely.intersection(g, near).area > .85 * g.area and g.area > 120: h = f0(t.get("height"), 0); R.append((g, h if h > 0 else num(t.get("building:levels")) * 3.5, t))
+        return sorted(R, key=lambda r: (-round(r[1] / 12), -r[0].area))
+    def dress(o, t):   # what the map says of the tower holds for the whole
+        if t.get("building:material") in ("glass", "mirror"): o["st"], o["rgb"] = "glass", 0
+        if t.get("name") and not o.get("name"): o["name"], o["tname"] = t["name"], [t.get("name:en", ""), t.get("name:he", "")]
+    def hangs(L):   # pieces high up with nothing below or beside them
+        return [k for k, p in enumerate(L) if p[1] > 14 and not any(j != k and q[1] < p[1] - 1 and q[2] > p[1] - 2 and q[0].distance(p[0]) < .5 for j, q in enumerate(L))]
     for ko, o in enumerate(B):
         H0 = o.get("h0", o["h"])   # a podium takes mapped parts only when they reach its tower
         if H0 < 18 and not (o["osm"] >= 0 and "building:part" in str(o.get("t"))) or o["area"] < 60: continue
@@ -167,6 +209,11 @@ def gather(dem):
         L = []
         for i in idx:
             t = PT[i]; lv, ml = num(t.get("building:levels")), num(t.get("building:min_level")); h = f0(t.get("height")); h = h if h > 0 else lv * 3.4; m = f0(t.get("min_height"), ml * 3.4); L.append((PG[i], m, h, t.get("roof:shape") if t.get("roof:shape") in ("pyramidal", "skillion") and f0(t.get("roof:height"), 0) > 0 else None, f0(t.get("roof:height"), 0)))
+        if hangs(L):
+            for g, h, t in body(o)[:1]:
+                r = g.difference(shapely.union_all([l[0] for l in L if l[1] < 1] or [shapely.Point()]).buffer(.05)).buffer(-.3).buffer(.3)
+                if r.area > 40: L.append((r, 0, h, None, 0)); dress(o, t); bodies += 1
+            for k in hangs(L): L[k] = (L[k][0], 0, *L[k][2:])   # no body mapped either: it stands on the ground
         top = max(l[2] for l in L)
         if not (.75 * H0 < top < 1.35 * H0 or (top > H0 and o["est"] & 6) or not o["muni"] and any(abs(l[1] - H0) < 1.5 and l[2] > H0 + 3 for l in L)): continue   # the outline is only the lowest piece: the next one starts on its roof
         if o["muni"] and (not o["est"] & 2 or "h0" in o): o["h"] = H0; k = H0 / top; L = [(g, m * k, h * k, s, r * k) for g, m, h, s, r in L]
@@ -174,11 +221,14 @@ def gather(dem):
         low = shapely.union_all([l[0] for l in L if l[1] < 1]); rest = o["g"].difference(low.buffer(.5)).buffer(-.5).buffer(.5); pod = min([l[2] for l in L if l[1] < 1 and l[2] > 6] + [12.] if low.area > .1 * o["area"] else [l[1] for l in L])   # parts that start in the air stand on the rest
         if rest.area > 25: L.append((rest, 0, pod if len(L) > 1 or rest.area > .3 * o["area"] else o["h"], None, 0))
         o["parts"] = L; used += 1
+        if o["h"] > 24 and o["h"] / max(o["fl"], 1) > 4.8: o["fl"] = round(o["h"] / 3.6); o["est"] |= 8   # the city counted the floors of the podium only
     for o in B:   # a tower of the surveyed share of the plot, on its podium
         if "mid" not in o or "parts" in o: continue
-        b, k = o["mid"]; g = o["g"]; q = shapely.simplify(g.buffer(-1).buffer(1), 1); q = q if q.area > .5 * g.area else g; f = math.sqrt(min(k * 1.05, .95) * g.area / q.area); q = polys(shapely.affinity.scale(q, f, f, origin="centroid").intersection(g))
+        b, k = o["mid"]; g = o["g"]; F = [r for r in body(o) if .12 * g.area < r[0].area < .9 * g.area and r[1] > .6 * o["h"]]
+        if F: o["parts"] = [(g, 0, b, None, 0)] + [(shapely.intersection(r[0], g.buffer(1)), b - .1, o["h"] if n == 0 else min(o["h"], r[1]), None, 0) for n, r in enumerate(F[:3])]; o["est"] &= ~16; dress(o, F[0][2]); placed += 1; continue
+        q = shapely.simplify(g.buffer(-1).buffer(1), 1); q = q if q.area > .5 * g.area else g; f = math.sqrt(min(k * 1.05, .95) * g.area / q.area); q = polys(shapely.affinity.scale(q, f, f, origin="centroid").intersection(g))
         if q: o["parts"] = [(g, 0, b, None, 0), (max(q, key=lambda p: p.area), b - .1, o["h"], None, 0)]
-    print("buildings with mapped 3D parts", used, flush=True); return B
+    print("buildings with mapped 3D parts", used, "given the body their pieces hung on", bodies, "towers put where the map has them", placed, flush=True); return B
 # ---------- geometry ----------
 def tri(r): return earcut.triangulate_float64(r, np.array([len(r)], np.uint32)).reshape(-1, 3).astype("i8")
 def rings(p): return [np.asarray(p.exterior.coords)[:-1, :2]] + [np.asarray(r.coords)[:-1, :2] for r in p.interiors]
