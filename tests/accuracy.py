@@ -1,6 +1,6 @@
 """Checks of the built city against facts that do not come from our own pipeline: published heights, known coordinates, known addresses. python tests/accuracy.py"""
 import gzip, json, re, sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
-import numpy as np, shapely
+import numpy as np, shapely; from scipy.spatial import cKDTree
 from config import *; from tiles import Z
 A = json.loads((WORK / "buildings.json").read_text(encoding="utf8")); G = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); T = shapely.STRtree(G); F = json.loads(gzip.decompress((OUT / "find.bin").read_bytes())); bad = 0
 def check(name, ok, got):
@@ -41,6 +41,16 @@ K = [k for k, a in enumerate(A) if a["h"] > 60]; Q = shapely.STRtree(G[K]); p, q
 for n, lat, lon, lo, hi in [("Gordon beach", 32.0826, 34.7672, -.5, 4), ("Old Jaffa hill", 32.0541, 34.7522, 18, 40), ("Dizengoff Square", 32.07806, 34.77415, 5, 16), ("Givatayim hill (Kozlovsky)", 32.0693, 34.8133, 55, 90), ("Ayalon at HaShalom", 32.0735, 34.7930, 3, 20)]: p, _ = near(lat, lon); z = float(Z([p.x], [p.y])[0]); check(f"ground at {n}: {lo} to {hi} m", lo <= z <= hi, f"{z:.1f} m")
 from scipy import ndimage as nd; D = np.asarray(np.load(WORK / "dem.npy", mmap_mode="r")); J = json.loads((WORK / "dem.json").read_text()); dry = ~nd.binary_dilation(D[::8, ::8] < -1, iterations=12)   # 200 m from the sea: cliffs and quays there are real
 S = [(float(d[a, b]), int(J["x0"] + 2 * b), int(J["y1"] - 2 * a)) for k in (0, 1) for d in [np.abs(np.diff(D, axis=k))] for a, b in zip(*np.nonzero(d > 5)) if dry[min(a // 8, dry.shape[0] - 1), min(b // 8, dry.shape[1] - 1)]]; check("no walls in the ground inland: steps over 5 m between points 2 m apart, at bridge ramps only", len(S) < 300 and max(S, default=(0,))[0] < 8, f"{len(S)}, largest {max(S, default=(0, 0, 0))}")
+# every building stands on a tile that was built
+TS_ = {tuple(t) for t in json.loads((WORK / "tiles.json").read_text())}; miss = sum((int(a["x"] // 512), int(a["n"] // 512)) not in TS_ for a in A); check("no building without its map tile", miss == 0, miss)
+# old quarters and boulevards
+import pickle; C = np.array([(a["x"], a["n"]) for a in A]); hood = lambda n: shapely.contains_xy(shapely.union_all(L.g[L.sel(lambda t: t.get("name:en") == n and t.get("place"))]), *C.T); low = np.array([a["fl"] <= 5 and a["h"] < 20 and a["st"] != 11 and a["area"] > 40 for a in A]); sty = np.array([a["st"] for a in A]); tiled = np.array([a["tile"] for a in A])
+k = hood("Old Jaffa, Jaffa Port") & low; check("Old Jaffa is built of stone: 85 % of its low houses", (sty[k] == 10).mean() > .85, f"{(sty[k] == 10).mean():.0%} of {k.sum()}"); k = hood("Neve Tzedek") & low & np.array([a["fl"] <= 3 for a in A]); check("Neve Tzedek has tiled roofs: 30 to 70 % of its small houses", .30 < tiled[k].mean() < .70, f"{tiled[k].mean():.0%} of {k.sum()}")
+TR = np.concatenate([t[:, :2] for f in (WORK / "tiles").glob("*.npz") if len(t := np.load(f)["trees"])]); TT = cKDTree(TR); RD = [r for r in pickle.load(open(WORK / "roads.pkl", "rb")) if len(r["xyz"]) > 1 and r["k"] >= 1 and not r["br"]]; RL = np.array([shapely.linestrings(r["xyz"][:, :2]) for r in RD]); RW = np.array([r["w"] / 2 for r in RD])
+i = [k for k, r in enumerate(RD) if "רוטשילד" in r["t"].get("name", "") and -400 < r["xyz"][0][0] < 520 and -1750 < r["xyz"][0][1] < -700]; m = shapely.union_all(RL[i]).buffer(15).buffer(-14); n = int(shapely.contains_xy(m, *TR.T).sum()); check("Rothschild Boulevard has its trees: over 60 between the carriageways", n > 60, n)
+(a, b), d = shapely.STRtree(RL).query_nearest(shapely.points(TR), max_distance=12, return_distance=True, all_matches=False); w = (d < RW[b] - .3).sum() / len(TR); check("trees standing in the street: under 0.5 %", w < .005, f"{w:.2%}")
+if MUNI and any(a["id"][0] == "m" and a["id"][1] != "s" for a in A):
+    q = np.array([(f["geometry"]["x"] - OX, f["geometry"]["y"] - OY) for f in muni_read.features("trees") if isinstance((f.get("geometry") or {}).get("x"), float)]); d = TT.query(q)[0]; check("surveyed trees stand where the survey has them: 85 % within 2.5 m", (d < 2.5).mean() > .85, f"{(d < 2.5).mean():.0%} of {len(q)}")
 # addresses: city hall, theatres, museums... within 60 m of their known position
 S = {}; k = 0
 for (h, e), c, sc in zip(F["streets"], F["count"], F["sc"]):

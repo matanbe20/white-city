@@ -4,7 +4,7 @@
 
 An explorable 3D Tel Aviv in the browser, built with Three.js (WebGPU) from real geodata. Sister project of Concrete Jungle (Manhattan).
 
-**Status: second milestone.** The whole city stands: Tel Aviv-Yafo, Ramat Gan and Givatayim in detail, the neighbouring cities as simpler buildings. You can fly, walk, search by address in Hebrew and English, take a tour and change the time of day. Azrieli Center, Shalom Meir Tower, Habima and its square, the Jaffa clock tower, St. Peter's Church, Reading's chimney, the old lighthouse, Dizengoff fountain, the art museum's Amir wing and Carmel Market are modelled by hand. Traffic, people and driving are still to come. See [PROGRESS.md](PROGRESS.md).
+**Status: third milestone.** The whole city stands: Tel Aviv-Yafo, Ramat Gan and Givatayim in detail, the neighbouring cities as simpler buildings. You can fly, walk, search by address in Hebrew and English, take a tour and change the time of day. Azrieli Center, Shalom Meir Tower, Habima and its square, the Jaffa clock tower, St. Peter's Church, Reading's chimney, the old lighthouse, Dizengoff fountain, the art museum's Amir wing and Carmel Market are modelled by hand. Traffic, people and driving are still to come. See [PROGRESS.md](PROGRESS.md).
 
 ## Run it
 Needs Node 22, Python 3.12 with [uv](https://docs.astral.sh/uv/), and about 6 GB of disk. The city tiles are not in the repository: build them first.
@@ -18,6 +18,7 @@ uv run python pipeline/gba.py           # Microsoft building outlines
 uv run python pipeline/terrain.py       # ground heights
 uv run python pipeline/canopy.py        # tree heights
 uv run python pipeline/muni.py          # Tel Aviv municipality layers (skip it, or set TLV_OPEN=1, for open data only)
+uv run python pipeline/ortho.py         # the municipality's aerial photo, for roofs (about 40 minutes, one piece at a time; skip it for open data only)
 uv run python pipeline/roads.py
 uv run python pipeline/shore.py
 uv run python pipeline/buildings.py
@@ -36,13 +37,14 @@ Use a desktop browser with WebGPU. Viewpoints: `?v=rothschild`, `beach`, `jaffa`
 
 Tests: `node tests/sun.mjs`, `uv run python tests/accuracy.py` (published heights, ground levels, addresses), `node tests/ui.mjs` (needs the dev server and Chrome), `node tests/perf.mjs` (speed and memory).
 
-Measured on 24 December 2026 on an RTX 5080, far above the mid-range target, in 2560 x 1440: 2 to 4 ms per frame at eight viewpoints, first picture after 5.5 s from localhost (87 MB), no memory growth over three flights across the city. Fast flights still have single hitches of up to 0.27 s. **No mid-range card has been tested yet.**
+Measured on 24 December 2026 on an RTX 5080, far above the mid-range target, in 2560 x 1440: 2 to 4.2 ms per frame at eight viewpoints, first picture after 5.5 s from localhost (87 MB), no memory growth over three flights across the city. Fast flights still have single hitches of up to 0.28 s. **No mid-range card has been tested yet.**
 
 ## Sources
 | What | Source | Licence |
 |---|---|---|
 | Streets, parks, shore, places, buildings outside Tel Aviv | OpenStreetMap contributors | ODbL 1.0 |
 | Buildings with measured heights, addresses, trees, canopies and lamps in Tel Aviv-Yafo | Tel Aviv-Yafo Municipality GIS | **No open licence found.** Used locally only |
+| Which roofs are tiled, and the tone of flat ones, in Tel Aviv-Yafo | Tel Aviv-Yafo Municipality GIS, aerial photo of 2023 | **No open licence found.** Used locally only |
 | Building outlines missing from the map | Microsoft Global ML Building Footprints | ODbL 1.0 |
 | Ground heights | GEDTM30, OpenGeoHub | CC BY 4.0 |
 | Tree heights | Meta and World Resources Institute canopy height map | CC BY 4.0 |
@@ -64,7 +66,9 @@ node tools/publish.mjs                  # builds dist/ and refuses municipal dat
 - **Building ages** are recorded for part of Tel Aviv; elsewhere they are guessed from the surroundings, and the style of the front with them.
 - **Landmarks** are modelled from their mapped outlines, published heights and photographs; details that no photograph showed are simplified. The Amir wing's folds follow its character, not its exact geometry. Only the market street itself has stalls, not the side alleys.
 - **Fronts** (windows, balconies, shutters, doors) are generated in the local style, not photographed. Shop signs are invented on purpose. Wall colours are real only where the map records them.
-- **Tiled roofs** stand only where the map records a pitched roof.
+- **Roofs.** In the local build, tiled roofs and the tone of flat ones are read from the municipality's aerial photo of 2023. On 289 roofs whose shape is mapped, 2 % of the flat ones passed for tiled, and 55 % of the pitched ones were found (the rest are shaded, covered in panels, or not tiled). The slopes follow the house's bounding rectangle, not its real ridges. On the public page every second small house of Neve Tzedek has tiles, about the share the photo shows, but which ones is a guess; elsewhere only mapped pitched roofs have them.
+- **Old quarters.** All low houses on Old Jaffa's hill are drawn in stone, and old low houses of Neve Tzedek and Kerem HaTeimanim in the eclectic style. The municipality's preservation list gives the style of some 900 more houses (local build only). Arches, mouldings and shutter colours are typical, not each house's own. Stairs in the alleys are drawn as slopes.
+- **Street widths** come from the number of lanes and the usual parking, corrected where surveyed lamps and trees stand on both kerbs. A lamp or tree that still lands on the asphalt is moved to the kerb.
 - **Addresses.** Tel Aviv has 51,000, Ramat Gan 3,000, Givatayim 1,100. There, search often finds only the street or the nearest known number.
 - **Ground** comes from a 30 m model: half of the buildings are within 0.6 m of the survey, nine in ten within 2.2 m. Steps, retaining walls and underpasses are missing.
 - **Trees.** In Tel Aviv-Yafo they follow the municipality's canopy outlines and tree survey. Elsewhere they come from a satellite height map that finds only about 3 in 10 of the real trees (checked against Tel Aviv), so Ramat Gan, Givatayim and the other cities look barer than they are. The kind of tree is known only for surveyed street trees.

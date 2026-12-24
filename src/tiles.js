@@ -36,6 +36,7 @@ export class Tiles {
   known(x, z) { return !!this.T.get(Math.floor(x / SZ) + '_' + Math.floor(-z / SZ))?.dem; }
   // runs f now, or as soon as the ground at x, z is loaded; forgotten when tile `by` goes first
   whenKnown(x, z, by, f) { if (this.known(x, z)) return f(); const k = Math.floor(x / SZ) + '_' + Math.floor(-z / SZ); (this.wait.get(k) || this.wait.set(k, []).get(k)).push({ by, f }); }
+  at(x, z) { const t = this.T.get(Math.floor(x / SZ) + '_' + Math.floor(-z / SZ)); return !!t?.dem && !!t.gm; }
   height(x, z) { const t = this.T.get(Math.floor(x / SZ) + '_' + Math.floor(-z / SZ)); if (!t?.dem) return 14; const u = (x - t.cx + 256) / 8, v = (z - t.cz + 256) / 8, i = Math.min(63, Math.max(0, u | 0)), j = Math.min(63, Math.max(0, v | 0)), a = u - i, b = v - j, D = t.dem, k = j * 65 + i; return (D[k] * (1 - a) + D[k + 1] * a) * (1 - b) + (D[k + 65] * (1 - a) + D[k + 66] * a) * b; }
   drop(t) { this.scene.remove(t.g); t.g.traverse(m => { if (m.isInstancedMesh) m.dispose(); else if (m.isMesh) m.dispatchEvent({ type: 'dispose' }); }); /* the renderer drops its per-mesh records only on this event */ t.dem = null; for (const [k, L] of this.wait) { const l = L.filter(w => w.by !== t.key); if (l.length) this.wait.set(k, l); else this.wait.delete(k); } for (const G of t.geo) G.dispose(); t.onDrop?.(); t.onDrop = null; this.bytes -= t.bytes; t.g = t.h = t.bm = t.gm = null; t.sw = t.geo = []; t.st = 0; t.lod = -1; this.done--; }
 }

@@ -24,4 +24,4 @@ if __name__ == "__main__":
         with open(R / f"{i}_{j}.raw", "wb") as f:
             f.write(struct.pack("<I", len(b))); f.write(b)
             for a in out.values(): r = a.tobytes(); f.write(r + b"\0" * (-len(r) % 4))
-    OUT.mkdir(parents=True, exist_ok=True); rng = np.random.default_rng(7); np.array([[a["g"], a["top"], a["fl"], a["st"], a["y"], rng.random(), a["r"] + 2 * a["pil"], a["use"], a["lo"], a["src"] + 8 * a["rgb"], a["h"], a["ang"]] for a in A], "<f4").tofile(OUT / "buildings.bin"); print("tiles", len(T), "buildings", len(A))
+    OUT.mkdir(parents=True, exist_ok=True); rng = np.random.default_rng(7); np.array([[a["g"], a["top"], a["fl"], a["st"] + 16 * a.get("tone", 0), a["y"], rng.random(), a["r"] + 2 * a["pil"], a["use"], a["lo"], a["src"] + 8 * a["rgb"], a["h"], a["ang"]] for a in A], "<f4").tofile(OUT / "buildings.bin"); print("tiles", len(T), "buildings", len(A))

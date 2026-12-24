@@ -2,7 +2,7 @@
 -> work/buildings.npz (mesh soup sorted by building), work/buildings.json (attributes), work/props.npy (roof equipment)"""
 import collections, concurrent.futures as cf, math, re, sys, time, zlib, mapbox_earcut as earcut, pyarrow.parquet as pq
 from scipy.spatial import cKDTree
-import shapely.affinity; from PIL import ImageColor; from osm import *; from roads import Dem, num; from muni_read import MUNI; import muni_read
+import shapely.affinity; from PIL import ImageColor; from osm import *; from roads import Dem, num; from muni_read import MUNI; import muni_read, ortho
 STYLES = ["bauhaus", "eclectic", "block", "slab", "modern", "restower", "glass", "concrete", "civic", "industrial", "stone", "shed"]; ST = {k: i for i, k in enumerate(STYLES)}
 PAR = dict(bauhaus=.9, eclectic=.7, block=.9, slab=1.0, modern=1.0, restower=1.1, glass=.8, concrete=1.0, civic=.9, industrial=.5, stone=.8, shed=.05)
 USE = dict(apartments=1, residential=1, house=1, detached=1, terrace=1, semidetached_house=1, dormitory=1, office=2, commercial=2, government=2, retail=3, supermarket=3, kiosk=3, mall=3, hotel=2, industrial=4, warehouse=4, garage=4, garages=4, hangar=4, service=4, school=5, university=5, college=5, kindergarten=5, hospital=5, public=5, civic=5, synagogue=5, church=5, mosque=5, train_station=5, stadium=5, sports_hall=5, sports_centre=5, religious=5, museum=5)
@@ -11,8 +11,12 @@ OLD = shapely.Polygon([((x - OX), (y - OY)) for x, y in (to_m.transform(*q) for 
 def style(o):
     y, f, u, h = o["y"], o["fl"], o["use"], o["h"]
     if o["shed"]: return "shed"
+    if o.get("hood") == "jaffa" and f <= 7 and h < 25: return "stone"   # everything on the hill was rebuilt in its own stone, whatever year the survey gives; on the slope heights count from the low side
     if u == 5: return "civic"
-    if OLD.contains(o["c"]) and y < 1935 and f <= 4: return "stone"
+    if o.get("keep") in ("bauhaus", "eclectic") and h < 30: return o["keep"]   # the municipality's preservation list names the style
+    q, old = o.get("hood"), y < 1950 or o["est"] & 1   # the survey gives 1948 or so to every house of the old quarters whose year nobody knows
+    if (OLD.contains(o["c"]) or q == "jaffa") and old and f <= 4: return "stone"
+    if q in ("tzedek", "kerem") and old and f <= (3 if q == "tzedek" else 2) and u != 4: return "eclectic"
     if u == 4 and f <= 4: return "industrial"
     if h > 45: return "glass" if u in (2, 3) else "restower"
     if u in (2, 3) and f >= 4: return "glass" if y >= 1990 else "concrete"
@@ -20,6 +24,32 @@ def style(o):
     if y < 1949: return "bauhaus" if f <= 6 else "slab"
     if y < 1990: return "block" if f <= 5 else "slab"
     return "modern"
+# old quarters by their mapped outlines, and when their houses went up (only used where no year is known nearby)
+HOODS = {"Neve Tzedek": ("tzedek", 1905), "Kerem HaTeimanim": ("kerem", 1915), "Old Jaffa, Jaffa Port": ("jaffa", 1880), "Florentin": ("florentin", 1933), "Neve Sha'anan": ("shaanan", 1933), "The Old North - Southern part": ("north", 1937), "The Old North - Northern part": ("north", 1946), "Shapira": ("shapira", 1936)}
+def quarters(B):
+    """name the old quarters, and take the style from the municipality's preservation list where it has one"""
+    a = layer("area"); P = np.array([o["c"] for o in B], object); T = shapely.STRtree(P); n = 0
+    for i in a.sel(lambda t: t.get("name:en") in HOODS and t.get("place")):
+        for k in T.query(a.g[i], predicate="contains"): B[k]["hood"], B[k]["hy"] = HOODS[a.t[i]["name:en"]]
+    if MUNI:
+        for f in muni_read.features("preserved"):
+            s = f["attributes"].get("t_hatraa") or ""; st = "bauhaus" if "בינלאומי" in s else "eclectic" if "אקלקטי" in s else None
+            if not st or not (f.get("geometry") or {}).get("rings"): continue
+            g = muni_read.poly(f["geometry"])
+            for k in T.query(g, predicate="contains"):
+                if B[k]["area"] > 40: B[k]["keep"] = st; n += 1
+    print("houses in old quarters", sum("hood" in o for o in B), "styles from the preservation list", n)
+def roofing(B):
+    """tiled roofs, and the tone of flat ones: read from the aerial photo in the local build. Limits tried on 289 mapped roofs: 2 % of the flat ones pass for tiled. In the open build every second small house of Neve Tzedek gets tiles, about the share the photo shows; which ones is a guess."""
+    R = ortho.roofs(np.array([o["g"] for o in B], object)); ok = np.isfinite(R[:, 0]); L = R[:, 1:].mean(1); n = 0
+    for k, o in enumerate(B):
+        low = o["h"] < 19 and "parts" not in o and not o["shed"] and o["area"] > 25
+        if o["id"] in LM: continue
+        if ok[k]:
+            if R[k, 0] > .4 and low: o.setdefault("tile", "hipped"); n += 1; continue
+            if np.isfinite(L[k]) and R[k, 0] < .15: r, g, b = R[k, 1:]; w = (r - b) / L[k]; o["tone"] = 1 + int(np.clip((L[k] - .34) / .06, 0, 4)) * 3 + (0 if w < .02 else 1 if w < .16 else 2)
+        elif o.get("hood") == "tzedek" and low and o["fl"] <= 3 and o["area"] < 420 and o["st"] == "eclectic" and zlib.crc32(o["id"].encode()) % 2: o.setdefault("tile", "hipped"); n += 1
+    print("tiled roofs", sum("tile" in o for o in B), "of them read from the photo or the quarter", n, "roof tones", sum("tone" in o for o in B), "photo brightness", np.nanpercentile(L, [5, 25, 50, 75, 95]).round(2) if ok.any() else "")
 def f0(v, d=np.nan):
     try: return float(str(v).split(";")[0].replace("m", "").strip())
     except ValueError: return d
@@ -97,11 +127,13 @@ def gather(dem):
     for i, h in zip(I, E): B[i]["h"] = 3.0 if B[i]["shed"] else float(h); B[i]["est"] |= 4
     Y = np.array([o["y"] for o in B]); K = np.nonzero(Y > 0)[0]; yt = cKDTree(c[K]); d, q = yt.query(c, 7); my = np.median(Y[K][q], 1); us = [o["use"] for o in B]
     sh = layer("point"); si = sh.sel(lambda t: t.get("shop") not in (None, "vacant") or t.get("amenity") in ("cafe", "restaurant", "bar", "fast_food", "pub", "bank", "pharmacy", "ice_cream")); G = np.array([o["g"] for o in B], object); ii = shapely.STRtree(G).query_nearest(sh.g[si], max_distance=5); shop = np.zeros(len(B), int); np.add.at(shop, ii[1], 1)
+    quarters(B)
     lz = shapely.STRtree(lu := a.g[(lk := a.sel(lambda t: t.get("landuse") in ("industrial", "commercial", "retail")))]); lt = [a.t[k]["landuse"] for k in lk]; z = {}
     for x, y in zip(*lz.query(P, predicate="within")): z[x] = lt[y]
     for i, o in enumerate(B):
         o["ang"] = 0.; o["shop"] = int(shop[i] > 0); fl = o["fl"]; k = o["h"] / fl if fl else 0
         if not 2.6 <= k <= 6.5 or o["area"] < 30: o["fl"] = max(1, round((o["h"] - (2.5 if o["h"] > 9 else .4)) / 3.15)); o["est"] |= 8 if fl else 0
+        if not o["y"] and "hy" in o and d[i, 2] >= 160 and o["fl"] <= 5: o["y"] = o["hy"]; o["est"] |= 1
         if not o["y"]: o["y"] = (int(my[i]) if o["fl"] < 9 else 1998) if d[i, 2] < 160 else 1967 if o["fl"] <= 5 else 1980 if o["fl"] <= 9 else 2006; o["est"] |= 1   # far from any known year: most walk-ups went up in the 1950s to 70s
         if not o["use"] and z.get(i) and o["area"] > 250: o["use"] = {"industrial": 4 if o["fl"] < 6 else 2, "commercial": 2, "retail": 3}[z[i]]
         if not o["use"] and not o["shed"] and o["area"] > 60: o["use"] = 1
@@ -117,6 +149,7 @@ def gather(dem):
             if "rgb" in k: o["rgb"] = 1 + sum((v >> 3) << s for v, s in zip(ImageColor.getrgb(k["rgb"]), (10, 5, 0)))
             if "wings" in k: o["parts"] = [(a.g[i], 0, h, None, 0) for w, h in k["wings"].items() for i in np.nonzero(a.id == int(w))[0][:1]]
         if t.get("roof:shape") in ("hipped", "gabled", "half-hipped", "gambrel", "mansard", "pyramidal") and o["h"] < 22 and "parts" not in o: o["tile"] = "gabled" if t["roof:shape"] in ("gabled", "gambrel") else "hipped"
+    roofing(B)
     # mapped 3D parts for the tall ones
     # a whole plot that carries the height of a tower which stands on it as a building of its own is only that tower's base
     BG = np.array([o["g"] for o in B], object); BT = shapely.STRtree(BG); BA = shapely.area(BG); BH = np.array([o["h"] for o in B]); plots = 0
@@ -315,6 +348,6 @@ if __name__ == "__main__":
     if len(bad) > 50: sys.exit("too many failures: not writing an incomplete city")
     vo, io = np.cumsum([0] + [len(R[k][0]) for k in keep]), np.cumsum([0] + [R[k][3].size for k in keep]); np.savez(WORK / "buildings.npz", V=np.concatenate([R[k][0] for k in keep]), N=np.concatenate([R[k][1] for k in keep]), D=np.concatenate([R[k][2] for k in keep]), I=np.concatenate([R[k][3].ravel() for k in keep]), vo=vo, io=io)
     P = np.array([(i, *q) for i, k in enumerate(keep) for q in R[k][5]], "f8"); np.save(WORK / "props.npy", P); A = []
-    for k in keep: o = B[k]; c = o["g"].representative_point(); A.append(dict(id=o["id"], x=round(c.x, 2), n=round(c.y, 2), h=round(o["h"], 2), g=round(o["gz"], 2), lo=round(o["lo"], 2), top=round(o["hi"], 2), roof=round(o["roof"], 2), fl=o["fl"], y=o["y"], st=ST[o["st"]], use=o["use"], r=o["shop"], pil=o["pil"], e=o["est"], src=R[k][4], rgb=o.get("rgb", 0), tile=int("tile" in o), ang=round(o["ang"], 3), area=round(o["area"], 1), city=o["city"], name=o["name"], tname=o.get("tname", ["", ""]), addr=o.get("addr", ["", ""]), osm=int(layer("area").id[o["osm"]]) if o["osm"] >= 0 else 0))
+    for k in keep: o = B[k]; c = o["g"].representative_point(); A.append(dict(id=o["id"], x=round(c.x, 2), n=round(c.y, 2), h=round(o["h"], 2), g=round(o["gz"], 2), lo=round(o["lo"], 2), top=round(o["hi"], 2), roof=round(o["roof"], 2), fl=o["fl"], y=o["y"], st=ST[o["st"]], use=o["use"], r=o["shop"], pil=o["pil"], e=o["est"], src=R[k][4], rgb=o.get("rgb", 0), tone=o.get("tone", 0), tile=int("tile" in o), ang=round(o["ang"], 3), area=round(o["area"], 1), city=o["city"], name=o["name"], tname=o.get("tname", ["", ""]), addr=o.get("addr", ["", ""]), osm=int(layer("area").id[o["osm"]]) if o["osm"] >= 0 else 0))
     (WORK / "buildings.json").write_text(json.dumps(A, ensure_ascii=False, separators=(",", ":")), encoding="utf8"); np.save(WORK / "outlines.npy", shapely.to_wkb(G[keep]), allow_pickle=True)
     print("buildings", len(A), "vertices", vo[-1], "triangles", io[-1] // 3, "roof equipment", len(P), "on pillars", sum(a["pil"] for a in A), "time", round(time.time() - t0, 1)); print(collections.Counter(STYLES[a["st"]] for a in A)); print("estimated heights by city", {n: f"{sum(1 for a in A if a['city'] == n and a['e'] & 4)}/{sum(1 for a in A if a['city'] == n)}" for n in ("Tel Aviv-Yafo", "Ramat Gan", "Givatayim", "Bat Yam", "Holon", "Bnei Brak")})

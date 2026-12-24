@@ -22,7 +22,7 @@ def width(t):
     if k >= 3: return n * 3.25 + .8, 0
     if k == 0: return {"parking_aisle": 5.4, "driveway": 3.4}.get(t.get("service"), 4.2), 0
     no = all(t.get(f"parking:{s}", "") in ("no", "separate") for s in ("left", "right")) or t.get("parking:both") in ("no", "separate"); p = 0 if no or t.get("junction") == "roundabout" else 2 if n <= 2 else 0
-    return n * 3.05 + p * 2.05 + (.4 if n == 1 else 0), p
+    return (n * 3.05 + p * 2.05 + (.4 if n == 1 else 0)) * (.88 if k < 3 and p == 2 else 1), p   # .88: what 500 streets with surveyed lamps and trees on both kerbs measure
 def base_dem():
     x0, y0, x1, y1 = box(CONTEXT); x0, y0, x1, y1 = (math.floor(x0 / 512) * 512 - 512, math.floor(y0 / 512) * 512 - 512, math.ceil(x1 / 512) * 512 + 512, math.ceil(y1 / 512) * 512 + 512); W, H = (x1 - x0) // 2 + 1, (y1 - y0) // 2 + 1
     with rasterio.open(RAW / "gedtm.tif") as r: a = r.read(1).astype("f4"); a = np.where(a > 1e6, np.nan, a); tr, crs = r.transform, r.crs
@@ -71,6 +71,25 @@ def fit_widths(R, B):
         h = min(r["w"] / 2, max(room - 1.3, 1.5))
         if h < r["w"] / 2 - .4 and r["p"]: r["p"] = 1 if h * 2 > 5.2 else 0
         r["w"] = round(2 * h, 2)
+def fit_kerbs(R):
+    """Lamps and street trees stand just behind the kerb: where they are surveyed on both sides they give the carriageway its true width. Only ever narrower."""
+    from muni_read import MUNI, features; P = layer("point"); Q = [shapely.get_coordinates(P.g[P.sel(lambda t: t.get("natural") == "tree" or t.get("highway") == "street_lamp")])]
+    if MUNI: Q += [np.array([(f["geometry"]["x"] - OX, f["geometry"]["y"] - OY) for f in features(n) if isinstance((f.get("geometry") or {}).get("x"), float)]) for n in ("trees", "lamps")]
+    Q = np.concatenate(Q); K = [i for i, r in enumerate(R) if r["k"] >= 0 and not r["br"] and r["g"].length > 8]; G = np.array([R[i]["g"] for i in K], object); (a, i), d = shapely.STRtree(G).query_nearest(shapely.points(Q), max_distance=12, return_distance=True, all_matches=False)
+    g = G[i]; s = shapely.line_locate_point(g, shapely.points(Q[a])); u, v = (shapely.get_coordinates(shapely.line_interpolate_point(g, np.maximum(s + o, 0))) for o in (-.5, .5)); e, w = v - u, Q[a] - u; side = np.where(e[:, 0] * w[:, 1] > e[:, 1] * w[:, 0], 0, 1); ok = (s > 3) & (s < shapely.length(g) - 3); H, pool = {}, {}
+    for k, dd, sd in zip(i[ok], d[ok], side[ok]):
+        r = R[K[k]]; H.setdefault(K[k], ([], []))[sd].append(dd); nm = r["t"].get("name")
+        if nm: pool.setdefault((nm, r["k"], r["t"].get("oneway"), r["t"].get("lanes")), ([], []))[sd].append(dd)
+    n = own = 0; was = []
+    for x, r in enumerate(R):
+        if r["k"] < 1 or r["br"] or num(r["t"].get("width")) > 2.4: continue
+        h = H.get(x); mine = h and min(map(len, h)) >= 3
+        if not mine: h = pool.get((r["t"].get("name"), r["k"], r["t"].get("oneway"), r["t"].get("lanes")))
+        if not h or min(map(len, h)) < 4 - bool(mine): continue
+        l, q = (np.percentile(z, 20) - .5 for z in h); one = r["t"].get("oneway") in ("yes", "1", "-1") or r["t"].get("junction") == "roundabout"; lanes = int(num(r["t"].get("lanes"))) or (1 if one else 2) * (2 if r["k"] >= 3 else 1)
+        w = max(2 * min(l, q) + .7 * abs(l - q), lanes * 2.85, 3.4 if one else 5.0)
+        if w < r["w"] - .15: was.append(r["w"] - w); r["w"] = round(w, 2); free = w - lanes * 2.9; r["p"] = min(r["p"], 2 if free > 3.7 else 1 if free > 1.8 else 0); n += 1; own += bool(mine)
+    print("streets narrowed to their surveyed kerbs", n, "by their own lamps and trees", own, "by m", np.percentile(was, [10, 50, 90]).round(1) if was else "", flush=True)
 def heights(R, dem):
     """Least squares over the street graph: stay on the ground, bend gently, and keep clear where one way passes over another."""
     N, P, S, ways = {}, [], [], []
@@ -128,6 +147,6 @@ def fit_dem(R, dem):
     q, v, hw = np.concatenate(q), np.concatenate(v), np.concatenate(hw); c, r = np.round((q[:, 0] - dem.x0) / 2).astype(int), np.round((dem.y1 - q[:, 1]) / 2).astype(int); ok = (c >= 0) & (c < W) & (r >= 0) & (r < H); k = (r * W + c)[ok]; w = 1 / (.4 + hw[ok]) ** 2; s, t = np.bincount(k, w * v[ok], H * W), np.bincount(k, w, H * W); on = (t > 0).reshape(H, W); D = np.where(on, (s / np.maximum(t, 1e-9)).reshape(H, W) - dem.a, 0).astype("f4")
     dist, i = nd.distance_transform_edt(~on, return_indices=True); f = np.clip(1 - dist * 2 / 16, 0, 1); D = D[i[0], i[1]] * f * f * (3 - 2 * f); D = np.where(on, D, nd.gaussian_filter(D, 1.2)); print("  ground moved: 1/99 percentile", np.percentile(D[on], [1, 50, 99]).round(2)); return Dem((dem.a + D).astype("f4"), dem.x0, dem.y1)
 if __name__ == "__main__":
-    t0 = time.time(); R = network(); print("ways", len(R), "bridges", sum(r["br"] for r in R), round(time.time() - t0, 1), flush=True); a = layer("area"); fit_widths(R, a.geo(lambda t: t.get("building", "no") not in ("no", "roof", "demolished")))
+    t0 = time.time(); R = network(); print("ways", len(R), "bridges", sum(r["br"] for r in R), round(time.time() - t0, 1), flush=True); a = layer("area"); fit_widths(R, a.geo(lambda t: t.get("building", "no") not in ("no", "roof", "demolished"))); fit_kerbs(R)
     dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem)
     np.save(WORK / "dem.npy", d2.a); (WORK / "dem.json").write_text(json.dumps(dict(x0=int(d2.x0), y1=int(d2.y1), res=2))); pickle.dump(R, open(WORK / "roads.pkl", "wb"), 5); print("done", round(time.time() - t0, 1))

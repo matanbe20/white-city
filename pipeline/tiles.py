@@ -71,8 +71,11 @@ def tile(key):
     main = [k for k in ri if R[k]["k"] >= 1]; road = shapely.union_all([cap(k) for k in main]) if main else shapely.Polygon(); road = road.buffer(4.5, quad_segs=3).buffer(-4.5, quad_segs=3) if main else road; walk = road.buffer(3.0, quad_segs=2) if main else road
     road = safe(shapely.intersection, road, land); left = safe(shapely.difference, land, road); lakes = safe(shapely.intersection, clip("lake", box), left); left = safe(shapely.difference, left, lakes)
     serv = [k for k in ri if R[k]["k"] == 0]; rail = [k for k in ri if R[k]["rail"]]; parts = [("ballast", shapely.union_all([shapely.buffer(S["street"][1][k], 2.1, cap_style="flat", quad_segs=2) for k in rail]) if rail else None), ("service", shapely.union_all([cap(k) for k in serv]) if serv else None)]
-    if parts[0][1] is not None and main: tram = safe(shapely.intersection, parts[0][1], road)   # trams run in the street: no ballast there
-    parts += [("path", clip("path", box))] + [(k, clip(k, box)) for k in ("pool", "track", "rubber", "court", "plaza", "rock", "pier", "bed", "sand")]; parts += [("sidewalk", walk), ("service", clip("parking", box)), ("grass", clip("grass", box)), ("dirt", clip("dirt", box)), ("yard", clip("yard", box)), ("field", box)]
+    ways = {k: clip(k, box) for k in ("cycle", "path", "walkway")}; jaffa = clip("jaffa", box)   # Old Jaffa is paved in sandstone from wall to wall
+    if not jaffa.is_empty: parts.insert(0, ("granite", shapely.union_all([safe(shapely.intersection, x, jaffa) for x in [ways["path"], ways["walkway"], clip("plaza", box), clip("yard", box), walk, *[cap(k) for k in serv]]]).difference(shapely.union_all([clip("grass", box), clip("bed", box), clip("pool", box)]))))
+    rl = next(g for n, g in parts if n == "ballast")
+    if rl is not None and main: tram = safe(shapely.intersection, rl, road)   # trams run in the street: no ballast there
+    parts += [("cycle", ways["cycle"]), ("path", ways["path"]), ("sidewalk", ways["walkway"])] + [(k, clip(k, box)) for k in ("pool", "track", "rubber", "court", "plaza", "rock", "pier", "bed", "sand")]; parts += [("sidewalk", walk), ("service", clip("parking", box)), ("grass", clip("grass", box)), ("dirt", clip("dirt", box)), ("yard", clip("yard", box)), ("field", box)]
     drape(m, road, "road", Z, cells, tree); low = lambda x, y: Z(x, y) + .02
     for k, g in parts:
         if g is None or g.is_empty: continue
@@ -128,8 +131,16 @@ def tile(key):
         for f in np.arange(k) - (k - 1) / 2: ribbon(m, np.array([x, y]) - d * wd / 2 + n * f * 1.0, d, n, wd, .5, "white", Z, .025)
     V, C, I = m.out()
     def lift(a, w): a = np.asarray(a, "f8").reshape(-1, w); return np.column_stack([a[:, :2], up(a[:, 0], a[:, 1]) if len(a) else np.zeros(0), a[:, 2:]])
-    def mine(k, w): Q = S[k]; q = Q[(Q[:, 0] >= b[0]) & (Q[:, 0] < b[2]) & (Q[:, 1] >= b[1]) & (Q[:, 1] < b[3])]; return q[~shapely.contains_xy(road.buffer(.35), q[:, 0], q[:, 1])] if len(q) and not road.is_empty else q
+    def mine(k, w): Q = S[k]; q = Q[(Q[:, 0] >= b[0]) & (Q[:, 0] < b[2]) & (Q[:, 1] >= b[1]) & (Q[:, 1] < b[3])]; q = kerb(q, road, box) if len(q) and not road.is_empty else q; return kerb(q, shapely.union_all(list(ways.values())), box) if len(q) and k in ("trees", "lamps") else q
     np.savez(WORK / "tiles" / f"{i}_{j}.npz", gV=V, gC=C, gI=I, bench=lift(mine("benches", 3), 3), trees=lift(mine("trees", 5), 5), lamps=lift(mine("lamps", 4), 4), sig=lift(S["sig"].get(key, np.zeros((0, 4))), 4), b=B); (WORK / "tiles" / f"{i}_{j}.json").write_text(json.dumps(graph, ensure_ascii=False, separators=(",", ":")), encoding="utf8"); return key, len(V), len(I)
+def kerb(q, road, box):
+    """what stands on the asphalt by less than 3 m belongs just behind the kerb; anything further in is dropped"""
+    on = shapely.contains_xy(road.buffer(.35), q[:, 0], q[:, 1])
+    if not on.any(): return q
+    q = q.copy(); keep = ~on; e = shapely.intersection(road.buffer(.5).boundary, box.buffer(-.6));
+    if e.is_empty: return q[keep]
+    n = shapely.get_coordinates(shapely.shortest_line(shapely.points(q[on, :2]), e)).reshape(-1, 2, 2)[:, 1]
+    d = np.hypot(*(n - q[on, :2]).T); q[on, :2] = n; keep[on] = d < 3.5; return q[keep]
 def boulders(m, p, b):
     """breakwaters: a mound of rock, crest about 2 m over the sea"""
     from scipy.spatial import Delaunay
@@ -165,7 +176,17 @@ def trees(solid):
     if len(A) > 1: ok &= ~shapely.contains_xy(city, *q.T)
     q, h = q[ok], h[ok]; print("trees from the canopy height map", len(q)); A.append(np.column_stack([q, np.zeros(len(q)), rng.choice([0, 1, 2, 3, 4, 5, 7, 8], len(q), p=[.36, .1, .14, .12, .05, .06, .1, .07]), h])); Q = np.concatenate(A)
     hh = np.array([8.5, 9, 5, 7.5, 10, 9, 15, 12, 15]); k = Q[:, 4] <= 0; Q[k, 4] = hh[Q[k, 3].astype(int)] * rng.uniform(.8, 1.2, k.sum()); pal = np.isin(Q[:, 3], (5, 6)); Q[pal, 4] = np.maximum(Q[pal, 4], np.where(Q[pal, 3] == 6, 11, 6) * rng.uniform(.9, 1.25, pal.sum())); Q[:, 2] = Q[:, 4] * 3.2
-    T, G = solid; hit = np.unique(T.query(shapely.points(Q[:, :2]), predicate="within")[0]); keep = np.ones(len(Q), bool); keep[hit] = False; print("trees", keep.sum(), "dropped inside buildings", (~keep).sum()); return Q[keep]
+    # boulevards: two rows of trees wherever the canopy map shows leaves over the walk (a peak finder sees one tree in a closed crown of ten)
+    c = []
+    for l in S["spine"]:
+        z = np.asarray(l.coords)[:, :2]
+        for o in (-4.4, 4.4): pt, d = along(z, 7.5, 3, l.length - 2); c.append(pt + np.column_stack([-d[:, 1], d[:, 0]]) * o)
+    if c:
+        c = np.concatenate(c); lon, lat = Transformer.from_crs(CRS, tr.source_crs, always_xy=True).transform(c[:, 0] + OX, c[:, 1] + OY); rr, cc = np.clip(((np.array(lat) - f.f) / f.e).astype(int), 0, a.shape[0] - 1), np.clip(((np.array(lon) - f.c) / f.a).astype(int), 0, a.shape[1] - 1); hc = nd.maximum_filter(a, 3)[rr, cc]; ok = shapely.contains_xy(S["median"], *c.T) & (hc > 2.5) & (cKDTree(Q[:, :2]).query(c)[0] > 5); c, hc = c[ok], hc[ok]; c, hc = c[(u := np.unique((c / 3).round(), axis=0, return_index=True)[1])], hc[u]
+        print("trees added along boulevards", len(c)); Q = np.concatenate([Q, np.column_stack([c, np.zeros(len(c)), np.where(rng.random(len(c)) < .75, 1, 3), np.clip(hc * 1.25, 7.5, 14)])])
+    m = shapely.contains_xy(S["median"], Q[:, 0], Q[:, 1]) & (np.arange(len(Q)) >= (len(A[0]) if MUNI else 0)) & np.isin(Q[:, 3], (0, 2)) & (Q[:, 4] > 6); Q[m, 3] = 1; Q[:, 2] = Q[:, 4] * 3.2   # big broad crowns nobody named on a boulevard are most often ficus
+    T, G = solid; n0 = len(A[0]); i, k = T.query(shapely.points(Q[:n0, :2]), predicate="within"); e = shapely.boundary(G[k]); p = shapely.get_coordinates(shapely.shortest_line(shapely.points(Q[i, :2]), e)).reshape(-1, 2, 2); v = p[:, 1] - p[:, 0]; w = np.hypot(*v.T); ok = (w > .02) & (w < 3); Q[i[ok], :2] = p[ok, 1] + v[ok] / w[ok, None] * .6; print("surveyed trees moved out of walls", ok.sum())   # a survey is a metre or two off: a tree by the house, not in it
+    hit = np.unique(T.query(shapely.points(Q[:, :2]), predicate="within")[0]); keep = np.ones(len(Q), bool); keep[hit] = False; print("trees", keep.sum(), "dropped inside buildings", (~keep).sum()); return Q[keep]
 def setup():
     A, L, P = layer("area"), layer("line"), layer("point"); reg = lambda n, g: S.__setitem__(n, (STRtree(g := np.array([q for x in g for q in polys(x)], object)), g)); sel = lambda f: A.geo(f); R = pickle.load(open(WORK / "roads.pkl", "rb")); R = [r for r in R if len(r["xyz"]) > 1]
     for r in R:
@@ -175,17 +196,33 @@ def setup():
         r.pop("t"); r.pop("g")
     G = np.array([shapely.linestrings(r["xyz"][:, :2]) for r in R], object); S["R"] = R; S["street"] = (STRtree(G), G); D = np.array([shapely.buffer(g, r["w"] / 2 + 1) if r["br"] else shapely.Polygon() for g, r in zip(G, R)], object); S["deck"] = (STRtree(D), D); se = sea(); reg("sea", [se]); beach = sel(lambda t: t.get("natural") in ("beach", "shingle") or t.get("natural") == "sand"); reg("beach", beach); reg("shoal", [shapely.intersection(shapely.union_all(beach).buffer(34), se)])
     lk = lambda t: t.get("natural") == "water" and t.get("water") not in ("wastewater",) or t.get("landuse") == "basin" or t.get("waterway") in ("riverbank", "dock"); reg("lake", sel(lambda t: lk(t) and t.get("amenity") != "fountain")); reg("pool", sel(lambda t: t.get("leisure") == "swimming_pool" or t.get("amenity") == "fountain" or t.get("water") == "wastewater")); reg("court", sel(lambda t: t.get("leisure") == "pitch" and t.get("surface") not in ("grass", "artificial_turf") and t.get("sport") != "soccer")); reg("track", sel(lambda t: t.get("leisure") == "track")); reg("rubber", sel(lambda t: t.get("leisure") in ("playground", "fitness_station")))
-    # boulevards: long narrow parks between two carriageways with a path down the middle are paved around that path, as Rothschild and Chen are
-    walks = [k for k in L.sel(lambda t: t.get("highway") in ("footway", "pedestrian") and t.get("footway") not in ("sidewalk", "crossing") and t.get("bridge", "no") == "no")]; WT = STRtree(L.g[walks]); cars = STRtree(G[[k for k, r in enumerate(R) if r["k"] >= 1 and not r["br"]]]); blvd, spine = [], []
-    for g in sel(lambda t: t.get("leisure") in ("park", "garden") or t.get("landuse") == "grass"):
-        for p in polys(g):
-            if p.area < 500 or 2 * p.area / p.length > 15 or p.length < 130: continue
-            mid = [shapely.intersection(L.g[walks[k]], p.buffer(-1.5)) for k in WT.query(p, predicate="intersects")]; ln = sum(m.length for m in mid); e = p.exterior; q = shapely.line_interpolate_point(e, np.arange(0, e.length, 12)); near2 = cars.query(q, predicate="dwithin", distance=9)[0]
-            if ln < .25 * p.length or len(np.unique(near2)) < .7 * len(q): continue
-            m = shapely.union_all([x for x in mid if x.length > 6]); spine += lines(m); blvd.append(shapely.intersection(shapely.buffer(m, 5.6, quad_segs=3), p))
+    # boulevards: a walk down the middle between two carriageways, with no house in between, is paved from kerb to kerb as Rothschild and Chen are
+    walks = [k for k in L.sel(lambda t: t.get("highway") in ("footway", "pedestrian", "cycleway", "path") and t.get("footway") not in ("sidewalk", "crossing") and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no")]; ck = [k for k, r in enumerate(R) if r["k"] >= 1 and not r["br"]]; cw = np.array([R[k]["w"] / 2 for k in ck]); CT = STRtree(G[ck]); HT = STRtree(np.array(A.geo(lambda t: t.get("building", "no") not in ("no", "roof")), object)); blvd, spine = [], []
+    def side(p, n):   # distance to the kerb of a street that runs along on this side, within 17 m
+        ray = shapely.linestrings([p, p + n * 26]); best = None
+        for k in CT.query(ray, predicate="intersects"):
+            g = G[ck[k]]; x = shapely.intersection(ray, g); z = shapely.distance(shapely.Point(p), x); s = g.project(shapely.Point(p + n * z)); u, v = g.interpolate(max(0, s - 2)), g.interpolate(min(g.length, s + 2)); e = np.array([v.x - u.x, v.y - u.y]); e /= np.hypot(*e) + 1e-9
+            if abs(e @ n) < .45 and (best is None or z - cw[k] < best): best = z - cw[k]
+        return best if best is not None and .8 < best < 17 and not len(HT.query(shapely.linestrings([p, p + n * best]), predicate="intersects")) else None
+    for k in walks:
+        g = L.g[k]
+        if g.length < 14: continue
+        n = max(1, int(round(g.length / 7))); c = np.array([[(q := g.interpolate(i / n, normalized=True)).x, q.y] for i in range(n + 1)]); run = []
+        for i in range(n):
+            m = c[i:i + 2].mean(0); e = c[i + 1] - c[i]; e /= np.hypot(*e) + 1e-9; v = np.array([-e[1], e[0]]); l, r = side(m, v), side(m, -v)
+            if l is None or r is None or l + r > 26: continue
+            blvd.append(shapely.Polygon([c[i] - e * .6 + v * (l + .3), c[i] - e * .6 - v * (r + .3), c[i + 1] + e * .6 - v * (r + .3), c[i + 1] + e * .6 + v * (l + .3)])); run.append((c[i], c[i + 1], l + r))
+        spine += [shapely.linestrings(np.array([a, b])) for a, b, w in run if w > 5]
+    blvd = [b for b in polys(shapely.union_all(blvd).buffer(2.5).buffer(-2.5)) if b.area > 350]; sp = shapely.line_merge(shapely.union_all(spine)); keepb = shapely.union_all(blvd); shapely.prepare(keepb); spine = [l for l in lines(sp) if l.length > 20 and shapely.intersects(keepb, l)]; S["median"], S["spine"] = keepb, spine
     print("boulevard strips paved", len(blvd), "km of path", round(sum(x.length for x in spine) / 1000, 1))
-    foot = [shapely.buffer(L.g[k], {"footway": 1.3, "cycleway": 1.3, "path": .8, "steps": 1.5, "pedestrian": 2.6}[L.t[k]["highway"]], cap_style="flat", quad_segs=2) for k in L.sel(lambda t: t.get("highway") in ("footway", "cycleway", "path", "steps", "pedestrian") and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no" and t.get("footway") not in ("sidewalk", "crossing") and t.get("indoor") != "yes")]; reg("path", foot)
+    fk = L.sel(lambda t: t.get("highway") in ("footway", "cycleway", "path", "steps", "pedestrian") and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no" and t.get("footway") not in ("sidewalk", "crossing") and t.get("indoor") != "yes"); foot = {"path": [], "walkway": [], "cycle": []}
+    for k in fk:   # asphalt only where it is mapped, or in parks; bicycle lanes keep theirs through the paved boulevards
+        t = L.t[k]; g = shapely.buffer(L.g[k], {"footway": 1.3, "cycleway": 1.3, "path": .8, "steps": 1.5, "pedestrian": 2.6}[t["highway"]], cap_style="flat", quad_segs=2); c = "cycle" if t["highway"] == "cycleway" else "path" if t.get("surface") in ("asphalt", "concrete", "compacted", "fine_gravel", "gravel", "dirt", "ground", "unpaved") or t["highway"] == "path" else "walkway"
+        if c != "cycle" and shapely.intersects(keepb, L.g[k]): g = safe(shapely.difference, g, keepb)
+        if not g.is_empty: foot[c].append(g)
+    for c in foot: reg(c, foot[c])
     reg("plaza", [*sel(lambda t: t.get("highway") in ("pedestrian", "footway") or t.get("place") == "square" or t.get("man_made") == "quay"), *blvd]); reg("rock", sel(lambda t: t.get("natural") in ("bare_rock", "scree", "cliff"))); reg("pier", sel(lambda t: t.get("man_made") == "pier")); reg("bed", sel(lambda t: t.get("landuse") == "flowerbed")); reg("sand", beach); reg("parking", sel(lambda t: t.get("amenity") in ("parking", "fuel") and t.get("parking") not in ("underground", "multi-storey", "rooftop") or t.get("highway") in ("service", "residential")))
+    reg("jaffa", sel(lambda t: t.get("name:en") == "Old Jaffa, Jaffa Port" and t.get("place")))
     reg("grass", sel(lambda t: t.get("leisure") in ("park", "garden", "dog_park", "golf_course") or t.get("leisure") == "pitch" or t.get("landuse") in ("grass", "village_green", "forest", "recreation_ground", "orchard", "cemetery") or t.get("natural") in ("wood", "shrubbery", "wetland"))); reg("dirt", sel(lambda t: t.get("landuse") in ("construction", "brownfield", "farmland", "quarry")))
     W = json.loads((WORK / "buildings.json").read_text(encoding="utf8")); O = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); solid = (STRtree(O), O); xy = np.array([(a["x"], a["n"]) for a in W]); bk = collections.defaultdict(list)
     for n, (i, j) in enumerate(np.floor(xy / TS).astype(int).tolist()): bk[i, j].append(n)
@@ -235,3 +272,4 @@ if __name__ == "__main__":
             if f.exception(): bad.append((fs[f], repr(f.exception()))); continue
             if f.result(): n.append(f.result())
     print("failed", len(bad), bad[:3]); (WORK / "tiles.json").write_text(json.dumps([r[0] for r in n])); a = np.array([r[1:] for r in n]); print("tiles", len(n), "ground vertices/triangles", a.sum(0), "max", a.max(0), round(time.time() - t0, 1), "s")
+    if bad: sys.exit("tiles are missing: stopping")
