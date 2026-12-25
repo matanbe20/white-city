@@ -33,13 +33,18 @@ def deck():
     """pool and terrace of the hotel"""
     from osm import layer
     A = layer("area"); p = max(getattr(A.g[list(A.id).index(120211786)], "geoms", [A.g[list(A.id).index(120211786)]]), key=lambda q: q.area); return p, p.buffer(8, join_style="mitre")
+CLIFF = 19.1   # level ground of the Daniel, the tower over the shops and the Oceanos, at the top of the cliff (src/shorehotels.js)
+def cliff():
+    """what those hotels stand on, as far as the edge of the cliff"""
+    return shapely.Polygon([(2491, 10351), (2531, 10326), (2552, 10320), (2572, 10407), (2520, 10424), (2508, 10384), (2496, 10372)]), shapely.Polygon([(2543, 10479), (2606, 10490), (2612, 10524), (2562, 10535), (2549, 10531)])
 def flatten(a, x0, y1, r=2):
     """level ground under the hotel's pool terrace and the quay; lower toward the water, where the quay's wall stands"""
     from osm import layer
     A = layer("area"); w = A.g[list(A.id).index(277505336)]
     for q, h in ((quay(), QUAY), *((p, QUAY) for p in edges()[0]), (deck()[1], DECK)): a = plane(a, x0, y1, r, q, h, w)
+    for q, more, fall in zip(cliff(), (0, 1.5), (9, 2)): a = plane(a, x0, y1, r, q.buffer(more), CLIFF, w, fall)   # the second one ends at a wall
     return a
-def plane(a, x0, y1, r, q, h, w):
-    b = q.bounds; i0, i1, j0, j1 = int((b[0] - x0) / r) - 4, int((b[2] - x0) / r) + 5, int((y1 - b[3]) / r) - 4, int((y1 - b[1]) / r) + 5
-    X, Y = np.meshgrid(x0 + np.arange(i0, i1) * r, y1 - np.arange(j0, j1) * r); P = shapely.points(X, Y); k = np.clip(1 - shapely.distance(P, q) / 5, 0, 1) * (shapely.distance(P, w) > 2.2); a[j0:j1, i0:i1] = a[j0:j1, i0:i1] * (1 - k) + h * k
+def plane(a, x0, y1, r, q, h, w, fall=5):
+    b = q.bounds; i0, i1, j0, j1 = int((b[0] - x0) / r) - 6, int((b[2] - x0) / r) + 7, int((y1 - b[3]) / r) - 6, int((y1 - b[1]) / r) + 7
+    X, Y = np.meshgrid(x0 + np.arange(i0, i1) * r, y1 - np.arange(j0, j1) * r); P = shapely.points(X, Y); k = np.clip(1 - shapely.distance(P, q) / fall, 0, 1) * (shapely.distance(P, w) > 2.2); a[j0:j1, i0:i1] = a[j0:j1, i0:i1] * (1 - k) + h * k
     return a

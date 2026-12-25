@@ -75,9 +75,11 @@ export class Traffic {
   knock(c, vx, vz, w) { c.kx = vx; c.kz = vz; c.kw = w; c.ox ||= 0; c.oz ||= 0; c.oa ||= 0; c.v = 0; c.shock = 4; }
   slide(c, dt) { if (c.shock > 0) { c.shock -= dt; c.v = 0; c.ox += c.kx * dt; c.oz += c.kz * dt; c.oa += c.kw * dt; const l = Math.hypot(c.kx, c.kz), k = Math.max(0, 1 - 6.5 * dt / (l || 1)); c.kx *= k; c.kz *= k; c.kw *= Math.exp(-dt * 4); } else if (this.room(c, 12) > 4) { const k = Math.exp(-dt * Math.min(1.1, c.v * .3)); c.ox *= k; c.oz *= k; c.oa *= k; if (Math.abs(c.ox) + Math.abs(c.oz) + Math.abs(c.oa) < .01) c.ox = null; } }
   /** a bus and the next stop of its line: how far it may still go. It waits there with its doors open, then moves on */
-  call(c, dt) { const g = c.g; if (c.stand > 0) { c.stand -= dt; return 0; } if (!g.st?.length || c.l !== g.n - 1) return 1e3; for (const s of g.st) { const at = Math.max(s.d - 3, g.r0 + 6.5), l = at - c.d; if (s === c.was || l < -1 || !s.ln.has(c.ln) || at > g.L - g.q1 - 6) continue; if (l < 1 && c.v < .7) { c.was = s; c.stand = 7 + Math.random() * 9; c.rest = [g, at]; return 0; } c.rest = [g, at]; return l + 2.4; } return 1e3; }
+  call(c, dt) { const g = c.g; if (c.stand > 0) { c.stand -= dt; return 0; } if (!g.st?.length || c.l !== g.n - 1) return 1e3; for (const s of g.st) { const at = Math.max(s.d - 3, g.r0 + 6.5), l = at - c.d; if (s === c.was || l < -1 || !s.ln.has(c.ln) || at > g.L - g.q1 - 6) continue; if (l < 1 && c.v < .7) { c.was = s; c.stand = 7 + Math.random() * 9; this.aim(c, g, at); return 0; } this.aim(c, g, at); return l + 2.4; } return 1e3; }
+  /** the bay it steers for; it still has to come out of the last one */
+  aim(c, g, at) { const r = c.rest; if (r && r[0] === g && r[1] === at) return; c.past = r; c.rest = [g, at]; }
   /** how far it has pulled over into the bay there: metres and slope */
-  bay(c) { const r = c.rest; if (!r || r[0] !== c.g || c.path) return null; const x = Math.abs(c.d - r[1]) / 17; if (x >= 1) return null; return [c.g.bay * (1 - x * x * (3 - 2 * x)), c.g.bay * 6 * x * (1 - x) / 17 * (c.d < r[1] ? 1 : -1)]; }
+  bay(c) { if (c.path) return null; const g = c.g; let best = null; for (const r of [c.rest, c.past]) { if (!r || r[0] !== g) continue; const s = c.d < r[1] ? 1 : -1, w = Math.max(1, Math.min(17, s > 0 ? r[1] - g.r0 : g.L - g.r1 - r[1])) /* a stop close to a junction leaves less room */, x = Math.abs(c.d - r[1]) / w; if (x < 1) { const o = g.bay * (1 - x * x * (3 - 2 * x)); if (!best || o > best[0]) best = [o, g.bay * 6 * x * (1 - x) / w * s]; } } return best; }
   /** how full the streets are at this hour */
   hour() { const h = U.hour.value; return h < 1 ? .55 : h < 5.5 ? .22 : h < 7 ? .22 + (h - 5.5) * .52 : h < 20 ? 1 : h < 23 ? 1 - (h - 20) * .12 : .6; }
   update(dt, cam, gy) {

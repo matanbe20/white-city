@@ -78,7 +78,13 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Round the inner basin: seven stone apartment houses, the hotel tower, the boatyard's shed (it stood there as a block of seven floors), straight quays with railings.
 - Dan Accadia in Herzliya: main house under its tiled roof, low red-roofed halls, garden wings, level pool terrace.
 - No surf and no turquoise shallows inside the marinas and the old port of Jaffa.
-- Checks: accuracy 0 failures (public build: the 4 known ones). Page tests passed except two: one car turned too sharply in one of the traffic views, and driving was not smooth (18 ms, 24 ms at the 95th percentile). Views took 8 to 19 ms (milestone 10: 3.5 to 8 ms). Another program was using about 10 of 16 processor threads during these runs, which may be the cause. TO DO: repeat traffic, drive and perf on a quiet machine. Memory growth 1.00.
+- Checks, repeated on a quiet machine: accuracy 0 failures (public build: the 4 known ones). Driving smooth (16.7 ms). Views 4.5 to 10.4 ms at 1440p on an RTX 5080, worst hitch 41 to 49 ms, memory growth 1.00; milestone 10's code measured in turns with this one gave the same times. Traffic: one run in Givatayim had two pairs of turning cars stuck in each other (1.8 % overlap, limit 1 %), four further runs there 0.0 to 0.4 %: a rare jam, not fixed.
+
+## Milestone 12: the tall hotels of Herzliya
+- Daniel with its stone relief, the slim tower over the shops, Oceanos (a wedge of 48 to 67 m; it stood there as a box of six floors), Sharon. Heights worked out from the angles in street photographs, about 3 m uncertain. The relief is a free pattern, not the real figures.
+- Level ground under the hotels at the edge of the cliff.
+- Fixed: buses jumped sideways by up to 1.75 m, at 29 places along 415 stops, where a stop is close to a junction or two stops share a street. The traffic test now drives past every loaded stop.
+- Checks: accuracy 0 failures (public build: the 4 known ones), page tests 0 failures, views 5.4 to 10.9 ms at 1440p on an RTX 5080, first picture 7.5 s, worst hitch 40 to 56 ms, memory growth 1.00. The two turning cars stuck in each other (Givatayim, once in milestone 11) were not seen again; cause unknown.
 
 ## Known problems
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
@@ -88,6 +94,6 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-The Ayalon bridges over the Yarkon, the other hotels of Herzliya, the houses around the three buildings in Herzliya Pituach.
+Asked for by the user: smooth roads that a car can drive safely everywhere, no traffic light poles in the carriageway. Then: the Ayalon bridges over the Yarkon, the houses around the three buildings in Herzliya Pituach.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.
