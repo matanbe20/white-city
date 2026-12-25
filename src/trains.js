@@ -9,7 +9,7 @@ const loco = () => { const L = 19, W = 2.95, P = [nose(L, W, 4.25, .95, 1, 1.5),
 const tram = () => { const L = 32.6, W = 2.65, P = [part(L - 3.2, 2.95, W, 0, 1.95, 0, 0), part(L - 4, .25, W * .8, 0, 3.5, 0, 5), part(L - 1, .35, W * .85, 0, .32, 0, 3)]; for (const s of [1, -1]) { const g = nose(1.7, W, 3.35, .45, 1, .9).translate(L / 2 - .85, 0, 0); if (s < 0) g.rotateY(Math.PI); P.push(g); for (const z of [-.9, .9]) P.push(part(.06, .2, .3, s * (L / 2 + .02), .85, z, 4)); } for (let i = 0; i < 9; i++) P.push(part(2.5, 1.25, W + .04, -12 + i * 3, 2.3, 0, 2)); P.push(part(L - 3, .3, W + .03, 0, 3.15, 0, 1), part(L - 3, .3, W + .03, 0, .75, 0, 1)); return done(P); };
 function paint(line) {
   const m = new THREE.MeshStandardNodeMaterial(), k = varying(attribute('kind', 'float'), 'tk'), is = v => k.sub(v).abs().lessThan(.5); m.colorNode = select(is(0), vec3(.66, .67, .68), select(is(1), vec3(...line), select(is(2), vec3(.02, .025, .03), select(is(3), vec3(.03), select(is(4), vec3(.7), vec3(.36, .37, .38)))))); m.roughnessNode = select(is(2), .08, .4); m.metalness = 0;
-  m.emissiveNode = select(is(2), vec3(1, .90, .72).mul(U.night).mul(1.1), select(is(4), vec3(1, .95, .85).mul(U.night.mul(9).add(1.5)), m.colorNode.mul(normalWorld.y.mul(.42).add(.58)).mul(vec3(1, .64, .36).mul(lampLight(vec2(0))).mul(.5).add(.012)).mul(U.night))); return m;
+  m.emissiveNode = select(is(2), vec3(1, .90, .72).mul(U.night).mul(1.1), select(is(4), vec3(1, .95, .85).mul(U.night.mul(9).add(1.5)), m.colorNode.mul(normalWorld.y.mul(.42).add(.58)).mul(vec3(1, .75, .51).mul(lampLight(vec2(0))).mul(.5).add(.012)).mul(U.night))); return m;
 }
 export class Trains {
   constructor(scene) {

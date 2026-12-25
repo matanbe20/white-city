@@ -15,7 +15,7 @@ function points(scene, name, attr, R, power, near, place) { // place(): { at: wo
 }
 export async function lampPoints(scene) {
   const a = new Int16Array(await fetch(BASE + 'tiles/lamps.bin').then(r => r.arrayBuffer())), p = new Float32Array(a.length); for (let i = 0; i < a.length; i++) p[i] = a[i] / 2;
-  points(scene, 'lampPoints', [['lp', new THREE.InstancedBufferAttribute(p, 3)]], .55, 2.8, 260, () => ({ at: attribute('lp', 'vec3'), col: mix(vec3(1, .60, .28), vec3(1, .86, .70), step(.45, hash(instanceIndex))) }));
+  points(scene, 'lampPoints', [['lp', new THREE.InstancedBufferAttribute(p, 3)]], .55, 2.8, 260, () => ({ at: attribute('lp', 'vec3'), col: mix(vec3(1, .68, .38), vec3(1, .88, .74), step(.35, hash(instanceIndex))) }));
 }
 // Head- and tail-lights of moving cars: glints for the distance and the pool of light on the road ahead
 export class CarLights {

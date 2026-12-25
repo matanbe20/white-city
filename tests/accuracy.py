@@ -9,7 +9,7 @@ def near(lat, lon, r=45): x, y = to_m.transform(lon, lat); p = shapely.Point(x -
 # published heights (Wikidata) against the survey, for towers inside Tel Aviv-Yafo, where the pipeline does not use them. Matched by the building's identity in OpenStreetMap, not by height; buildings that took their height from this same list are left out
 bad_items = {"Q9141733", "Q131338833", "Q20501898"}   # 377 m is feet; the other two are not finished
 B = json.loads((RAW / "wikidata_heights.json").read_text(encoding="utf8"))["results"]["bindings"]; seen, E, FL = set(), [], []
-from osm import layer; L = layer("area"); cl = lambda n: re.sub(r"[^a-z0-9\u05d0-\u05ea]+", " ", re.sub(r"\(.*?\)|building|hotel", " ", (n or "").lower())).strip(); O = {}
+from osm import layer, detail_area; L = layer("area"); cl = lambda n: re.sub(r"[^a-z0-9\u05d0-\u05ea]+", " ", re.sub(r"\(.*?\)|building|hotel", " ", (n or "").lower())).strip(); O = {}
 for k in L.sel(lambda t: "building" in t):   # the outline that carries the item's own id or name
     t = L.t[k]
     for n in {t.get("wikidata", ""), cl(t.get("name")), cl(t.get("name:en")), cl(t.get("name:he"))}:
@@ -87,6 +87,19 @@ for f in (WORK / "tiles").glob("*.npz"):
     d = np.load(f); k = d["gC"][d["gI"][:, 0]] == 13
     if k.any() and len(d["trees"]): wet += len(np.unique(shapely.STRtree(shapely.polygons(d["gV"][d["gI"][k]][:, :, :2])).query(shapely.points(d["trees"][:, :2]), predicate="within")[0]))
 check("no tree stands in the water: under 20", wet < 20, wet)
-BS = np.array(json.loads((OUT / "stops.json").read_text())); hit = T.query(shapely.points(BS[:, 0], -BS[:, 1]), predicate="within")[0]; check("bus stops at their mapped places, none inside a house", len(BS) > 1000 and not len(hit), f"{len(BS)}, {len(set(hit))} inside")
+raw = json.loads((OUT / "stops.json").read_text(encoding="utf8")); BS = np.array([v[:4] for v in raw], float); hit = T.query(shapely.points(BS[:, 0], -BS[:, 1]), predicate="within")[0]; check("bus stops at their mapped places, none inside a house", len(BS) > 1000 and not len(hit), f"{len(BS)}, {len(set(hit))} inside; with lines {sum(bool(v[5]) for v in raw)}")
+import re; ln, near_, far_ = {}, 0, 0
+for f in (WORK / "traffic").glob("*.json"):
+    for s in json.loads(f.read_text(encoding="utf8"))["graph"]:
+        for l in {x for q in s.get("b", ()) for x in q.split(",") if x}: ln.setdefault(l, []).append(shapely.LineString(s["p"]))
+if (WORK / "osm_buslines.json").exists():
+    L_ = layer("line"); at_ = {int(k): i for i, k in enumerate(L_.id)}; D_ = detail_area(); shapely.prepare(D_); got = []
+    for t, w in json.loads((WORK / "osm_buslines.json").read_text(encoding="utf8")):
+        w = [L_.g[at_[k]] for k in w if k in at_]; w = [g for g in w if shapely.contains(D_, g)]; r = re.sub(r"\s", "", t.get("ref", ""))
+        if r in ("1", "2", "104", "174") and sum(g.length for g in w) > 6000: a = shapely.union_all(w); got.append(shapely.intersection(a, shapely.union_all(ln[r]).buffer(14)).length / a.length)
+    check("bus lines run where the map draws them in full (city lines 1, 2, 104, 174): over 70 % on average", len(got) > 4 and np.mean(got) > .7, f"{len(ln)} lines; " + ", ".join(f"{v:.0%}" for v in got))
+SB = json.loads((WORK / "stops.json").read_text(encoding="utf8")); SP = np.array([v[:4] for v in SB]); CA = np.concatenate([np.load(f)["cars"][:, :2] for f in (WORK / "traffic").glob("*.npz")]); from scipy.spatial import cKDTree as KD
+bay = sum(any(abs((CA[j] - p[:2]) @ p[2:]) < 6 and abs((CA[j] - p[:2]) @ (-p[3], p[2])) < 4.5 for j in I) for p, I in zip(SP, KD(CA).query_ball_point(SP[:, :2], 8))); check("no parked car stands in the bay of a bus stop: under 2 %", bay < .02 * len(SP), f"{bay} of {len(SP)}")
+sail = json.loads((OUT / "landmarks.json").read_text())["tayelet"]; low = [A[j]["id"] for j in range(len(A)) if A[j]["h"] > 15 and A[j]["e"] & 4 and -1200 < A[j]["x"] < -560 and -1100 < A[j]["n"] < 760 and shapely.contains(shapely.union_all(layer("area").geo(lambda t: t.get("natural") == "beach")), shapely.Point(A[j]["x"], A[j]["n"]))]; check("no tall house without a recorded height on the beach", not low, low)
 LJ = json.loads((OUT / "landmarks.json").read_text()); q = [k for k in "cityhall ganhair einav tumarkin rabin century lakehouse centuryfountain tents bialikmall tayelet stadium mall spiral dan hilton habima clock".split() if k not in LJ]; check("hand-made landmarks have their place", not q, q or len(LJ))
 h = np.array([a["h"] for a in A]); g = np.array([a["g"] for a in A]); check("no building without height or under the sea", (h > 1.5).all() and (g > -1.5).all(), f"lowest {h.min():.1f}, ground {g.min():.1f} to {g.max():.1f}"); print("failed", bad); sys.exit(bool(bad))

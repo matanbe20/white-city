@@ -42,14 +42,21 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Fountains now have moving water.
 - Mistakes found and corrected: on the public page all ordinary buildings were invisible (the shader was too deeply nested; the tests now fail on such errors), the ground of Rabin Square and the streets beside it was up to 6 m wrong (the heights were measured while it was a pit).
 
+## Milestone 7: buses, market alleys, promenade decks and night (25 December 2026)
+- Buses run on their real lines (about 470) with the number in lights, pull into the bay, wait and drive on. Click a stop for its name and lines.
+- Carmel Market's side alleys: stalls, café tables under parasols, strings of lights, paving from wall to wall.
+- Promenade: three oval timber decks with parasols, shade sails of the beach cafés; the port's deck in weathered boards, with lamps.
+- Trees along the streets and in the yards of Givatayim, planted by rule.
+- Night: warmer white street light that no longer washes out streets with many lamps.
+- Mistakes found and corrected: parked cars stood in the bays of bus stops, cafés on the beach without a recorded height were drawn up to 17 m tall, roof equipment of replaced buildings hung in the air, lumps in the path below the promenade's wall. `tests/accuracy.py` checks the bus lines, the bays and the beach.
+
 ## Known problems
-- Givatayim: most heights estimated, few house numbers, too few trees (no public city data found).
-- Side alleys of Carmel Market have no stalls. Most Yarkon bridges are plain decks.
-- The older part of the promenade lacks its wave pattern.
-- Single hitches of up to 49 ms when flying very fast. No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
-- No bus lines or station buildings of the railway yet; the timetable is invented. Parked cars stand in front of many bus stops.
+- Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
+- Most Yarkon bridges are plain decks.
+- Single hitches of up to 80 ms when flying very fast with the frame rate uncapped (99 % of the frames there stay under 23 ms). No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
+- Between stops a bus takes the shortest way, not always the real one. No station buildings of the railway yet; timetables are invented.
 
 ## Next
-A lighter Rothschild Boulevard, more of the night, bus lines, the Carmel Market's side alleys, planting in Givatayim.
+Railway stations, the bridges over the Yarkon, the second sign of Ayalon Mall, the stone of the Gruner building's neighbours.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

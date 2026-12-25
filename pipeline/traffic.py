@@ -1,9 +1,9 @@
 """What moves and stands in the streets: the network cars drive on, traffic lights and stop lines, parked cars, and the strips of pavement people walk on.
 Run after tiles.py, before export.py -> work/traffic/{i}_{j}.json + .npz. Streets, crossings, signals, car parks and footpaths are mapped; single parked cars are laid out by rule."""
-import collections, concurrent.futures as cf, json, math, pickle, sys, time, zlib, numpy as np, shapely
+import collections, concurrent.futures as cf, heapq, json, math, pickle, re, sys, time, zlib, numpy as np, shapely
 from shapely import STRtree
 from scipy.spatial import cKDTree
-from osm import *; import tiles; from tiles import TS, Z
+from osm import *; import tayelet; import tiles; from tiles import TS, Z
 key = lambda p: (round(float(p[0]), 1), round(float(p[1]), 1)); T = {}
 def unit(v): return v / (np.hypot(*v) + 1e-9)
 def cut(R, sig):
@@ -63,6 +63,45 @@ def network(R, cross, sig):
                 if v < reach: r["q"][e] = max(r["q"][e], v + 3.2); reach = max(reach, v + 7)   # a zebra in two parts
             r["q"][e] = round(min(r["q"][e], max(r["r"][e], .8 * r["L"])), 1)
     print("pieces", len(R), "nodes", len(N), "real junctions", sum(len(a) > 2 for a in N.values())); return code
+def buses(R, stops):
+    """which bus lines use which street, in which direction. The map names the lines at every stop; between two stops a line takes the shortest way, side streets counting double.
+    R[k]["b"]: lines along and against the drawing direction; R[k]["bs"]: stops as [metres, direction, lines]"""
+    G = np.array([shapely.linestrings(r["xyz"][:, :2]) for r in R], object); st = STRtree(G); at = collections.defaultdict(list); lost = 0; S = []
+    for x, y, tx, ty, ref in stops:
+        p, best = shapely.Point(x, y), None; L = {l for l in re.split(r"[;,\s]+", ref) if re.fullmatch(r"\d{1,3}א?", l)}
+        for k in st.query(p, predicate="dwithin", distance=26):
+            r = R[k]
+            if r["k"] < 1 or r["k"] > 5 or r["br"]: continue
+            s = G[k].project(p); a, b = (np.array(G[k].interpolate(np.clip(s + o, 0, G[k].length)).coords[0]) for o in (-1, 1)); d = unit(b - a); c = d @ (tx, ty)
+            if abs(c) > .7: e = G[k].distance(p) - r["w"] / 2; best = min(best or (1e9,), (e, int(k), 1 if r["one"] or c > 0 else -1, s))
+        if not best: lost += 1; continue
+        S.append((*best[1:], L)); at[best[1], best[2]].append(len(S) - 1); R[best[1]].setdefault("bs", []).append([round(best[3], 1), best[2], ",".join(sorted(L, key=lambda l: (len(l), l)))])
+    end = collections.defaultdict(list); D = {}
+    for k, r in enumerate(R):
+        c = r["xyz"][:, :2]; l = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; i, j = min(np.searchsorted(l, 6), len(c) - 1), max(np.searchsorted(l, l[-1] - 6) - 1, 0); u, v = unit(c[i] - c[0]), unit(c[-1] - c[j])
+        for f in ((1,) if r["one"] else (1, -1)): D[k, f] = (u, v, key(c[-1])) if f > 0 else (-v, -u, key(c[0])); end[key(c[0] if f > 0 else c[-1])].append((k, f))
+    use = collections.defaultdict(set); found = miss = 0; W = lambda k: R[k]["L"] * (2 if R[k]["k"] < 2 else 1)
+    for k0, f0, s0, L in S:
+        want = set(L); along = lambda s, f, k: s if f > 0 else R[k]["L"] - s; a0 = along(s0, f0, k0); Q = [(R[k0]["L"] - a0, k0, f0)]; came = {(k0, f0): None}; done = set()
+        for j in at[k0, f0]:   # the next stop in the same street
+            if along(S[j][2], f0, k0) > a0 + 5: use[k0, f0] |= want & S[j][3]; found += len(want & S[j][3]); want -= S[j][3]
+        while Q and want:
+            w, k, f = heapq.heappop(Q)
+            if (k, f) in done or w > 2600: continue
+            done.add((k, f))
+            if (k, f) != (k0, f0):
+                hit = set().union(*(S[j][3] for j in at.get((k, f), ()))) & want
+                if hit:
+                    e = (k, f)
+                    while e: use[e] |= hit; e = came[e]
+                    want -= hit; found += len(hit)
+            for e in end[D[k, f][2]]:
+                if e[0] == k or e in done or D[k, f][1] @ D[e][0] < -.75: continue
+                q = w + W(e[0]) + 15
+                if e not in came or q < came.get(("w", e), 1e9): came[e] = (k, f); came["w", e] = q; heapq.heappush(Q, (q, *e))
+        miss += len(want)
+    for (k, f), L in use.items(): R[k].setdefault("b", ["", ""])[0 if f > 0 else 1] = ",".join(sorted(L, key=lambda l: (len(l), l)))
+    print("bus stops on a street", len(S), "without", lost, "| lines", len({l for s in S for l in s[3]}), "| ways to the next stop found", found, "ends of lines or outside the map", miss, "| km with lines", round(sum(R[k]["L"] for k, _ in use) / 1000))
 SIZE = [4.8, 4.6, 5.6, 3.9]; rng = lambda i, j: np.random.default_rng(i * 7919 + j * 104729 + 10 ** 9)
 def blockers(box, *names):
     L = [shapely.intersection(shapely.make_valid(g[q]), box) for t, g in (tiles.S[n] for n in names) for q in [t.query(box, predicate="intersects")] if len(q)]; return shapely.union_all(np.concatenate(L)) if L else shapely.Polygon()
@@ -106,6 +145,7 @@ def tile(kij):
                 if m + L / 2 > end or r0.random() > full: continue
                 p, u = (np.array(shapely.get_coordinates(g.interpolate(m + e))[0]) for e in (0, .5)); d = unit(u - p); v = np.array([-d[1], d[0]]); c = p + v * f * (r["w"] / 2 - 1.0)
                 if zebra is not None and zebra.query(p)[0] < 7: continue
+                if any(-19 < (c - q[:2]) @ q[2:] < 12 and abs((c - q[:2]) @ (-q[3], q[2])) < 5 for q in T["stops"][T["stopt"].query_ball_point(c, 20)]): continue   # the bay of a bus stop
                 pts = np.array([c + d * L / 2 * e - v * f * .8 * h for e in (-1, 0, 1) for h in (0, 1)])
                 if not shapely.contains_xy(road, pts).all(): continue
                 near = [oth[x] for x in OG.query(shapely.Point(c), predicate="dwithin", distance=9)]; me = S["street"][1]
@@ -136,7 +176,7 @@ def tile(kij):
         return [[round(a), m, [int(round(x)) for x in w]] for a, w in out if len(w) >= 8]
     shops = T["shops"]; busy = lambda p: round(float(min(5, .35 + len(shops.query_ball_point(p, 55)) / 5)), 1)
     for k in own:
-        r = R[k]; P = r["xyz"][:, :2]; o = dict(p=np.round(P, 1).tolist(), z=np.round(r["xyz"][:, 2], 1).tolist() if r["br"] else 0, d=int(r["one"]), l=r["lanes"], k=r["p"], w=round(r["w"], 1), t=r["k"], s=r["sp"], n=r["name"][:2], e=r["e"], r=r["r"], q=r["q"])
+        r = R[k]; P = r["xyz"][:, :2]; o = dict(p=np.round(P, 1).tolist(), z=np.round(r["xyz"][:, 2], 1).tolist() if r["br"] else 0, d=int(r["one"]), l=r["lanes"], k=r["p"], w=round(r["w"], 1), t=r["k"], s=r["sp"], n=r["name"][:2], e=r["e"], r=r["r"], q=r["q"], **{q: r[q] for q in ("b", "bs") if q in r})
         if 1 <= r["k"] <= 4 and not r["br"] and r["L"] > 10 and T["detail"](P[0]): m = busy(P[len(P) // 2]); o["wk"] = strip(P, r["w"] / 2 + .5, r["w"] / 2 + 2.9, m=m) + strip(P, -r["w"] / 2 - 2.9, -r["w"] / 2 - .5, m=m)
         graph.append(o)
     for k in foot:
@@ -147,17 +187,17 @@ def tile(kij):
     A = np.array(cars, "f8").reshape(-1, 5); (WORK / "traffic" / f"{i}_{j}.json").write_text(json.dumps(dict(graph=graph, walks=walks), ensure_ascii=False, separators=(",", ":")), encoding="utf8"); np.savez(WORK / "traffic" / f"{i}_{j}.npz", cars=np.column_stack([A[:, :2], Z(A[:, 0], A[:, 1]) + A[:, 4] if len(A) else np.zeros(0), A[:, 2:4]])); return kij, len(graph), len(A), sum(len(w[2]) // 2 for o in [*graph, *walks] for w in o.get("wk", ())) * 3 / 1000
 def init(p): tiles.init(WORK / "tiles_state.pkl"); prepare(p)
 def prepare(p):
-    T.update(pickle.load(open(p, "rb"))); T["posts"] = cKDTree(T["posts"]); T["shops"] = cKDTree(T["shops"]); T["zebra"] = cKDTree(T["zebra"]) if len(T["zebra"]) else None; T["lots"] = (STRtree(T["lots"]), T["lots"]); T["aisle"] = (STRtree(T["aisle"]), T["aisle"]); O = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); T["solid"] = (STRtree(O), O); D = T["zone"]; shapely.prepare(D); T["detail"] = lambda q: shapely.contains_xy(D, q[0], q[1]); T["core"] = lambda q: -4500 < q[1] < 4500 and q[0] < 3200
+    T.update(pickle.load(open(p, "rb"))); T["posts"] = cKDTree(T["posts"]); T["stopt"] = cKDTree(T["stops"][:, :2]); T["shops"] = cKDTree(T["shops"]); T["zebra"] = cKDTree(T["zebra"]) if len(T["zebra"]) else None; T["lots"] = (STRtree(T["lots"]), T["lots"]); T["aisle"] = (STRtree(T["aisle"]), T["aisle"]); O = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); T["solid"] = (STRtree(O), O); D = T["zone"]; shapely.prepare(D); T["detail"] = lambda q: shapely.contains_xy(D, q[0], q[1]); T["core"] = lambda q: -4500 < q[1] < 4500 and q[0] < 3200
 if __name__ == "__main__":
     t0 = time.time(); (WORK / "traffic").mkdir(exist_ok=True); [f.unlink() for f in (WORK / "traffic").glob("*.*")]; tiles.init(WORK / "tiles_state.pkl"); S = tiles.S; A, L, P = layer("area"), layer("line"), layer("point")
-    sig = np.concatenate(list(S["sig"].values())) if S["sig"] else np.zeros((0, 4)); cross = np.array([c for v in S["cross"].values() for c in v]).reshape(-1, 5); R = cut([r for r in S["R"] if r["k"] >= 1], sig); code = network(R, cross, sig); own = collections.defaultdict(list)
+    sig = np.concatenate(list(S["sig"].values())) if S["sig"] else np.zeros((0, 4)); cross = np.array([c for v in S["cross"].values() for c in v]).reshape(-1, 5); R = cut([r for r in S["R"] if r["k"] >= 1], sig); code = network(R, cross, sig); BS = json.loads((WORK / "stops.json").read_text(encoding="utf8")); buses(R, BS); BS = np.array([s[:4] for s in BS]); own = collections.defaultdict(list)
     for k, r in enumerate(R): m = shapely.linestrings(r["xyz"][:, :2]).interpolate(.5, normalized=True); own[int(m.x // TS), int(m.y // TS)].append(k)
     beach = shapely.union_all(S["beach"][1]).buffer(45); shapely.prepare(beach); foot, fown = [], collections.defaultdict(list); wide = {"pedestrian": 2.4, "footway": 1.0, "path": .6}
     for k in L.sel(lambda t: t.get("highway") in wide and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no" and t.get("footway") not in ("sidewalk", "crossing") and t.get("indoor") != "yes" and t.get("access") not in ("private", "no")):
         t, g = L.t[k], L.g[k]; m = g.interpolate(.5, normalized=True); q = 3. if t["highway"] == "pedestrian" else 2.5 if shapely.intersects(beach, g) else .3; fown[int(m.x // TS), int(m.y // TS)].append(len(foot)); foot.append((g, wide[t["highway"]], q))
     sh = layer("point"); sh = sh.g[sh.sel(lambda t: t.get("shop") not in (None, "vacant") or t.get("amenity") in ("cafe", "restaurant", "bar", "fast_food", "pub", "ice_cream", "marketplace"))]; C = cities(); zone = shapely.union_all([shapely.make_valid(C[k]).buffer(200) for k in ("Tel Aviv-Yafo", "Ramat Gan", "Givatayim")]); print("detailed area km2", round(zone.area / 1e6, 1), "footpaths", len(foot), "places to go", len(sh))
-    ga = L.sel(lambda t: t.get("highway") == "service" and t.get("service") == "parking_aisle"); posts = np.concatenate([S["trees"][:, :2], S["lamps"][:, :2], sig[:, :2]]); p = WORK / "traffic_state.pkl"
-    pickle.dump(dict(R=R, own=dict(own), foot=foot, fown=dict(fown), zone=zone, posts=posts, shops=shapely.get_coordinates(sh), zebra=cross[:, :2], aisle=np.array([L.g[k] for k in ga], object), lots=np.array([p for g in layer("area").geo(lambda t: t.get("amenity") == "parking" and t.get("parking") not in ("underground", "multi-storey", "rooftop", "street_side")) for p in shapely.get_parts(g) if p.geom_type == "Polygon"], object)), open(p, "wb"), 5); np.save(WORK / "sigcode.npy", np.column_stack([sig[:, :2], code])); print("network", round(time.time() - t0, 1), "s", flush=True)
+    ga = L.sel(lambda t: t.get("highway") == "service" and t.get("service") == "parking_aisle"); posts = np.concatenate([S["trees"][:, :2], S["lamps"][:, :2], sig[:, :2], *(BS[:, :2] + BS[:, 2:] * a + BS[:, [3, 2]] * (b, -b) for a in (-1.8, -.9, 0, .9, 1.8) for b in (-.5, .3)), tayelet.wall()]); p = WORK / "traffic_state.pkl"
+    pickle.dump(dict(R=R, own=dict(own), foot=foot, fown=dict(fown), zone=zone, posts=posts, shops=shapely.get_coordinates(sh), stops=BS, zebra=cross[:, :2], aisle=np.array([L.g[k] for k in ga], object), lots=np.array([p for g in layer("area").geo(lambda t: t.get("amenity") == "parking" and t.get("parking") not in ("underground", "multi-storey", "rooftop", "street_side")) for p in shapely.get_parts(g) if p.geom_type == "Polygon"], object)), open(p, "wb"), 5); np.save(WORK / "sigcode.npy", np.column_stack([sig[:, :2], code])); print("network", round(time.time() - t0, 1), "s", flush=True)
     ids = {L.id[k]: L.t[k] for k in L.sel(lambda t: t.get("railway") in ("rail", "light_rail"))}; way = []   # what trains and trams run on: through tracks only
     for tram in (0, 1):
         Q = [r for r in S["R"] if r["rail"] and r["tram"] == bool(tram) and not ids.get(r["id"], {}).get("service") and ids.get(r["id"], {}).get("usage") not in ("branch", "industrial")]; zz = {key(q): float(q[2]) for r in Q for q in r["xyz"]}; zz.update({key(q): float(q[2]) for r in Q if r["br"] for q in r["xyz"]}); up = {key(q): bool(r["br"]) for r in Q for q in r["xyz"]}

@@ -59,7 +59,8 @@ export class Find {
   // which building does a ray meet first?
   pick(o, dir, far = 4000) { const T = this.app.tiles.T, L = []; for (const t of T.values()) if (t.st === 2 && t.bm) L.push(t.bm); const r = this.ray ||= new THREE.Raycaster(); r.set(o, dir); r.near = 0; r.far = far; const h = r.intersectObjects(L, false)[0]; return h && { d: h.distance, p: h.point, b: idAt(h.object.geometry, h.face.a) }; }
   click(px, py) {
-    if (!this.d) return; const c = this.app.cam, v = V(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2, .5).unproject(c).sub(c.position).normalize(), h = this.pick(c.position, v), gnd = h && this.blocked(c.position, v, h.d); if (!h || gnd) { if (this.now) this.clear(); return; }
+    if (!this.d) return; const c = this.app.cam, v = V(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2, .5).unproject(c).sub(c.position).normalize(), h = this.pick(c.position, v), s = this.app.stops?.pick(c.position, v, h ? h.d : 1e9); if (s && !this.blocked(c.position, v, s.d - 2)) { this.stop(); this.want = null; U.pick.value = -1; this.glow = 0; this.now = { stop: s, x: s.s[0], n: -s.s[1] }; const [, , , , sh, ln, he, en] = s.s; this.card.hidden = false; this.card.innerHTML = `<button class="x" data-do="x" aria-label="Close">×</button><h2>${esc(en || he || 'Bus stop')}</h2>${he && he !== en ? `<p class="he" dir="rtl" lang="he">${esc(he)}</p>` : ''}<p class="sub">Bus stop${sh ? '' : ', sign only'}</p>${ln ? `<dl><dt>Lines</dt><dd>${esc(ln.split(';').sort((a, b) => parseInt(a) - parseInt(b)).join(', '))}</dd></dl>` : ''}`; return; }
+    const gnd = h && this.blocked(c.position, v, h.d); if (!h || gnd) { if (this.now) this.clear(); return; }
     this.now = { b: h.b, x: h.p.x, y: -h.p.z, hit: true }; this.info(this.now);
   }
   blocked(o, v, far) { for (let s = 20; s < far - 5; s += Math.max(12, s * .02)) { const y = o.y + v.y * s; if (y < 60 && y < this.app.tiles.height(o.x + v.x * s, o.z + v.z * s) - 1) return true; } return false; }

@@ -111,7 +111,7 @@ export function facadeMaterial(tex, table) {
       If(style.equal(11), () => { const rb = mix(float(.86), smoothstep(.0, .4, abs(fract(u.div(.32)).sub(.5))).mul(.35).add(.7), smoothstep(.2, .05, px)); col.assign(base.mul(rb).mul(streak.mul(.18).add(1)).mul(big.mul(.2).add(1))); rough.assign(.62); });
       If(pil.and(low), () => { col.assign(mix(wall.mul(.9), vec3(.55, .53, .49), .4)); }); // stairwell and columns of open ground floors
       emi.addAssign(board.mul(signM).mul(U.night).mul(select(back, 0, 1)).mul(select(shop.lessThan(.75), .85, .12)));
-      emi.addAssign(col.mul(U.night).mul(vec3(1, .66, .38)).mul(lampLight(N.xz.mul(5))).mul(smoothstep(13, 1, y)).mul(.62));
+      emi.addAssign(col.mul(U.night).mul(vec3(1, .76, .52)).mul(lampLight(N.xz.mul(5))).mul(smoothstep(13, 1, y)).mul(.62));
     });
     If(back.and(isWall), () => { col.assign(base.mul(.92)); nor.assign(N.negate()); rough.assign(.9); });
     col.assign(mix(col, vec3(1, .50, .10), chosen.mul(.6))); emi.addAssign(vec3(1, .46, .10).mul(chosen).mul(mix(float(.16), .05, U.night))); return vec4(max(col, 0), 1);

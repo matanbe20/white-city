@@ -60,7 +60,7 @@ export function material() {
       const late = smoothstep(24.2, 18.5, U.hour).mul(.40).add(.10), hf = h1(vec2(cv.mul(3.1), 5)), on = mix(step(hb.mul(.7).add(hf.mul(.3)), late), late, smoothstep(.6, 1.6, px.div(mu))), lit = on.mul(h.mul(.5).add(.5)); emi.addAssign(mix(vec3(1, .84, .62), vec3(.90, .96, 1), step(.4, hf)).mul(lit).mul(gl).mul(U.night).mul(mix(smoothstep(mv.mul(.2), mv, b).mul(.42).add(.16), .32, far)));
     });
     If(kind.equal(GLOW), () => { rough.assign(.6); emi.assign(col.mul(U.night).mul(1.15)); });
-    emi.addAssign(col.mul(U.night).mul(vec3(1, .68, .42)).mul(lampLight(N.xz.mul(5))).mul(.35)); return vec4(max(col, 0), 1);
+    emi.addAssign(col.mul(U.night).mul(vec3(1, .77, .54)).mul(lampLight(N.xz.mul(5))).mul(.35)); return vec4(max(col, 0), 1);
   })(); m.roughnessNode = rough; m.metalness = 0; m.emissiveNode = emi; m.normalNode = normalize(cameraViewMatrix.mul(vec4(normalize(nW), 0)).xyz); m.outputNode = vec4(min(output.rgb, vec3(9)), 1);
   m.aoNode = mix(float(1), skyVis(positionWorld.y.sub(14), 0), .5); return m;
 }
@@ -89,3 +89,5 @@ export const bevel = (r, t) => r.flatMap((q, i) => { const p = r[(i + r.length -
 export const grow = (r, w) => { const n = r.length, s = area(r) > 0 ? 1 : -1, N = r.map((a, i) => { const b = r[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [dz / l * s, -dx / l * s]; }); return r.map((q, i) => { const a = N[(i + n - 1) % n], b = N[i], d = Math.max(1 + a[0] * b[0] + a[1] * b[1], .35); return [q[0] + (a[0] + b[0]) / d * w, q[1] + (a[1] + b[1]) / d * w]; }); };
 // n points at equal steps along an open line
 export const steps = (p, n) => { const L = [0]; for (let i = 1; i < p.length; i++) L.push(L[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1])); return Array.from({ length: n + 1 }, (_, j) => { const d = L[L.length - 1] * j / n; let i = 1; while (i < p.length - 1 && L[i] < d) i++; const t = (d - L[i - 1]) / (L[i] - L[i - 1] || 1); return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t]; }); };
+/** a parasol: eight slopes on a pole */
+export const umbrella = (B, f, r, y0, y1, c) => { box(B, f, -.03, .03, 0, y1, -.03, .03, [.55, .53, .48]); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28318, b = (i + 1) / 8 * 6.28318, m = (a + b) / 2, P = [f(Math.cos(a) * r, y0, Math.sin(a) * r), f(Math.cos(b) * r, y0, Math.sin(b) * r), f(0, y1, 0)], L = [[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 0, 1]], k = (y1 - y0) / r; B.tri(P, f.n(Math.cos(m) * k, 1, Math.sin(m) * k), L, c, PLAIN, [1, 1, 0, 0]); B.tri([P[1], P[0], P[2]], f.n(0, -1, 0), L, c.map(v => v * .75), PLAIN, [1, 1, 0, 0]); } };

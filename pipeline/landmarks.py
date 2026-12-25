@@ -15,6 +15,7 @@ TOWERS |= dict(cityhall=(["31786632", "203810057", "203810095"], ["m64468", "m23
 TOWERS |= dict(lakehouse=(["1004176296", "1167851532", "15796095"], ["g6353"]), centuryfountain=(["503211675"], []), tents=(["391603162"], []), bialikmall=(["129843506"], []))
 SPOTS = dict(tumarkin=1067614291, rabin=3176663724)   # monuments mapped as points
 LEVELS = dict(isrotel=(90843668, 3), opera=(87700339, 2))
+ALLEYS = (182735292, 37557857, 182735295, 157902459, 43513543, 182735296, 182735297, 312911734, 469428063, 619898535, 182735293)   # side streets of Carmel Market
 def levels(L, base, grow):
     """[bottom, top, outlines] for every height at which the union of the mapped parts changes"""
     P = []
@@ -51,14 +52,30 @@ if __name__ == "__main__":
     # footbridges over the Yarkon: the line of their decks
     import pickle; R = pickle.load(open(WORK / "roads.pkl", "rb")); q = {k: [[round(float(v), 2) for v in (x, -y, z)] for x, y, z in r["xyz"]] for r in R if r["br"] for k, m in (("wauchope", "גשר ווקופ"), ("expo", "גשר התערוכה")) if r["t"].get("name") == m and r["foot"]}
     if len(q) == 2: out["yarkon"] = dict(ring=[], x=290, z=-2500, g=0, h=0, hide=[], **q)
-    import tayelet; q = tayelet.model(Z); out["tayelet"] = dict(ring=[], x=-750, z=100, g=0, h=0, hide=sorted({int(i) for a, b in tayelet.PERGOLA for i in shapely.STRtree(O).query(shapely.box(a - 6, b - 6, a + 6, b + 6), predicate="intersects") if O[i].area < 500}), **q)
+    import tayelet; q = tayelet.model(Z); out["tayelet"] = dict(ring=[], x=-750, z=100, g=0, h=0, hide=sorted({int(i) for a, b in tayelet.PERGOLA for i in shapely.STRtree(O).query(shapely.box(a - 6, b - 6, a + 6, b + 6), predicate="intersects") if O[i].area < 500} | {int(i) for d in tayelet.decks() for i in shapely.STRtree(O).query(d, predicate="intersects") if shapely.intersection(O[i], d).area > .35 * O[i].area}), **q)   # what is built in below a deck is no house on it
     T = shapely.STRtree(O); W = layer("line"); l = next((W.g[i] for i in range(len(W.id)) if W.id[i] == 5013381), None); S = []
     for d in np.arange(6, l.length - 6, 2.7) if l is not None else []:
         p, q = l.interpolate(d - .5), l.interpolate(d + .5); u = np.array([q.x - p.x, q.y - p.y]); u /= np.hypot(*u); c = (np.array([p.x, p.y]) + [q.x, q.y]) / 2
         for s in (1, -1):
             n = np.array([-u[1], u[0]]) * s; f = next((o for o in (2.9, 2.5, 2.1) if not len(T.query(shapely.Point(c + n * (o + .9)), predicate="intersects"))), None)
             if f and int(d / 2.7) % 9 != 4: x, y = c + n * f; S.append([round(x, 2), round(float(Z([x], [y])[0]) + .13, 2), round(-y, 2), round(math.atan2(-n[1], -n[0]), 3)])
-    if S: out["market"] = dict(ring=[], x=round(np.mean([s[0] for s in S]), 1), z=round(np.mean([s[2] for s in S]), 1), g=0, h=0, hide=[], at=S)
+    # the alleys: stalls on the first metres off the market street, further in the tables of the cafes the map shows there, under strings of lights
+    C, H = [], []; rnd = np.random.default_rng(5); main = l
+    for a in ALLEYS if main is not None else []:
+        l = next((W.g[i] for i in range(len(W.id)) if W.id[i] == a), None)
+        if l is None: continue
+        free = lambda c, n: next((o for o in np.arange(3.6, .9, -.3) if not len(T.query(shapely.Point(c + n * (o + .95)), predicate="intersects"))), None)
+        for d in np.arange(2.5, l.length - 2.5, 2.9):
+            p, q = l.interpolate(d - .5), l.interpolate(d + .5); u = np.array([q.x - p.x, q.y - p.y]); u /= np.hypot(*u); c = (np.array([p.x, p.y]) + [q.x, q.y]) / 2; m = main.distance(shapely.Point(c)); A2 = []
+            for s in (1, -1):
+                n = np.array([-u[1], u[0]]) * s; f = free(c, n); A2.append(f)
+                if f is None or f < 1.5 and s < 0 or m < 4.5: continue
+                x, y = c + n * f; e = [round(x, 2), round(float(Z([x], [y])[0]) + .13, 2), round(-y, 2), round(math.atan2(-n[1], -n[0]), 3)]
+                if m < 32: S += [e] if rnd.random() < .8 else []
+                elif rnd.random() < .62: C.append(e + [int(rnd.random() < .45)])
+            if m > 12 and int(d / 2.9) % 2 == 0: n = np.array([-u[1], u[0]]); z = round(float(Z([c[0]], [c[1]])[0]) + 4.3, 2); H.append([round(float(v), 2) for v in (*(c + n * ((A2[0] or 1) + .9)), *(c - n * ((A2[1] or 1) + .9)))] + [z])
+    print("market stalls", len(S), "cafe tables", len(C), "strings of lights", len(H))
+    if S: out["market"] = dict(cafe=C, lights=H, ring=[], x=round(np.mean([s[0] for s in S]), 1), z=round(np.mean([s[2] for s in S]), 1), g=0, h=0, hide=[], at=S)
     P = layer("point"); se = shapely.boundary(sea()); T = shapely.STRtree(O); gu, hi = [], []   # lifeguard huts, facing the water
     for g in L.geo(lambda t: t.get("emergency") == "lifeguard" and t.get("building")):
         c = g.centroid; q = shapely.shortest_line(c, se).coords[1]; gu.append([round(c.x, 2), round(float(Z([c.x], [c.y])[0]) + .1, 2), round(-c.y, 2), round(math.atan2(q[0] - c.x, -(q[1] - c.y)), 3)]); hi += [int(i) for i in T.query(g, predicate="intersects") if O[i].area < 200]

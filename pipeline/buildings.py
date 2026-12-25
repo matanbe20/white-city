@@ -160,6 +160,9 @@ def gather(dem):
         I = np.array([i for i in K if city[i] == n and area[i] > 80]); I = I[np.linspace(0, len(I) - 1, min(len(I), 3000)).astype(int)]; e = guess(I, True) - H[I]; print(f"height guess tested on {n}: {len(I)} known buildings, median error {np.median(abs(e)):.1f} m, 90 % within {np.percentile(abs(e), 90):.1f} m, bias {e.mean():.1f}", flush=True)
     I = np.nonzero(H <= 2.2)[0]; E = guess(I)
     for i, h in zip(I, E): B[i]["h"] = 3.0 if B[i]["shed"] else float(h); B[i]["est"] |= 4
+    sand = shapely.union_all(layer("area").geo(lambda t: t.get("natural") in ("beach", "sand"))); shapely.prepare(sand); low = [i for i in I if shapely.contains(sand, B[i]["c"])]   # a house on the beach that nobody measured is a kiosk or a cafe, not as tall as the hotels behind it
+    for i in low: B[i]["h"], B[i]["fl"] = 3.8, 1
+    print("unmeasured houses on the beach made one storey", len(low))
     Y = np.array([o["y"] for o in B]); K = np.nonzero(Y > 0)[0]; yt = cKDTree(c[K]); d, q = yt.query(c, 7); my = np.median(Y[K][q], 1); us = [o["use"] for o in B]
     sh = layer("point"); si = sh.sel(lambda t: t.get("shop") not in (None, "vacant") or t.get("amenity") in ("cafe", "restaurant", "bar", "fast_food", "pub", "bank", "pharmacy", "ice_cream")); G = np.array([o["g"] for o in B], object); ii = shapely.STRtree(G).query_nearest(sh.g[si], max_distance=5); shop = np.zeros(len(B), int); np.add.at(shop, ii[1], 1)
     quarters(B)

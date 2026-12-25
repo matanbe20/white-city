@@ -5,7 +5,9 @@ from shapely.ops import transform
 from config import *
 W, S, E, N = CONTEXT
 class H(osmium.SimpleHandler):
-    def __init__(s): super().__init__(); s.f = osmium.geom.WKBFactory(); s.a, s.l, s.p, s.bad = [], [], [], 0
+    def __init__(s): super().__init__(); s.f = osmium.geom.WKBFactory(); s.a, s.l, s.p, s.bus, s.bad = [], [], [], [], 0
+    def relation(s, r):   # bus routes drawn in full: only the accuracy test reads them
+        if r.tags.get("type") == "route" and r.tags.get("route") == "bus": s.bus.append((dict(r.tags), [m.ref for m in r.members if m.type == "w"]))
     def node(s, n):
         if len(n.tags) and W <= n.location.lon <= E and S <= n.location.lat <= N: s.p.append((n.id, dict(n.tags), shapely.Point(n.location.lon, n.location.lat)))
     def way(s, w):
@@ -28,4 +30,4 @@ if __name__ == "__main__":
     for k, rows in (("area", h.a), ("line", h.l), ("point", h.p)):
         g = np.array([r[2] for r in rows], dtype=object); g = shapely.transform(g, lambda c: np.stack(to_m.transform(c[:, 0], c[:, 1]), 1))
         pq.write_table(pa.table({"id": [r[0] for r in rows], "tags": [json.dumps(r[1], ensure_ascii=False) for r in rows], "wkb": shapely.to_wkb(g)}), WORK / f"osm_{k}.parquet"); print(k, len(rows))
-    print("skipped", h.bad)
+    (WORK / "osm_buslines.json").write_text(json.dumps(h.bus, ensure_ascii=False), encoding="utf8"); print("skipped", h.bad)
