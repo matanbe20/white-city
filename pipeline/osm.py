@@ -9,7 +9,15 @@ class Layer:
     def sel(s, f): i = np.array([k for k, t in enumerate(s.t) if f(t)], int); return i
     def geo(s, f): return s.g[s.sel(f)]
 @functools.lru_cache(None)
-def layer(kind): return Layer(kind)
+def layer(kind):
+    L = Layer(kind)
+    if kind == "area":   # what photographs show and the map leaves out or shows only for now: id -> tags to change ("" removes)
+        for i, t in FIX.items():
+            for k in np.nonzero(L.id == i)[0]: L.t[k] = {a: b for a, b in {**L.t[k], **t}.items() if b != ""}
+    return L
+# Rabin Square: the pool of the city hall, a planted bed, and the building site of the light rail, drawn as the finished square
+FIX = {203810095: {"natural": "", "water": "", "leisure": "swimming_pool"}, 1012222893: {"natural": "", "water": "", "landuse": "flowerbed"}, 1011993415: {"landuse": "", "paved": "square"}, 1168120142: {"landuse": ""}, -9523249: {"highway": "", "paved": "square"},
+       503211675: {"amenity": "", "highway": "pedestrian"}}   # Century Fountain in Ramat Gan: jets out of a paved floor, no basin
 def polys(g):
     if g is None or g.is_empty: return []
     if g.geom_type == "Polygon": return [g]

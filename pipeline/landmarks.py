@@ -9,6 +9,11 @@ TOWERS = dict(spiral=(["1421220023"], ["m15625"]), toha1=(["596325030"], ["m9596
     atrium=(["363472882", "487924331", "1489683751"], []), gruner=(["164669823", "507674659"], []), sarona=(["509799258", "509799257"], []), electra=(["512052062", "90723266"], []), stadium=(["294628634", "881631534", "1185173931"], []), mall=(["294635033"], []))
 # hotels of the seafront (src/hotels.js), the same way; LEVELS: towers whose steps are mapped as 3D parts, cut into storeys of one shape each
 TOWERS |= dict(dan=(["491790921", "491790917"], []), hilton=(["491906167", "491906169", "491906171"], []), renaissance=(["2589781"], []), sheraton=(["87699880", "491810967", "491872311"], []), herods=(["87699862"], []), crowne=(["87699873"], []), carlton=(["42562436"], []), david=(["90846147"], []), panorama=(["90846144"], []), kempinski=(["1254529617"], []), isrotel=(["90843668"], ["m29700", "m29701"]), opera=(["491273222", "87700339"], []))
+# Rabin Square (src/square.js): city hall body, its deck, the pool; `st` is the flight of stairs between deck and square
+TOWERS |= dict(cityhall=(["31786632", "203810057", "203810095"], ["m64468", "m23862"]), ganhair=(["90843660"], ["m62963"]), einav=(["491297758"], []), century=(["539793996", "539793692", "539793697", "539793695"], ["m28917", "m28918", "m28919", "m28920"]))
+# Ramat Gan (src/ramatgan.js): the National Park's lake house, fountain and tents, and Bialik Mall
+TOWERS |= dict(lakehouse=(["1004176296", "1167851532", "15796095"], ["g6353"]), centuryfountain=(["503211675"], []), tents=(["391603162"], []), bialikmall=(["129843506"], []))
+SPOTS = dict(tumarkin=1067614291, rabin=3176663724)   # monuments mapped as points
 LEVELS = dict(isrotel=(90843668, 3), opera=(87700339, 2))
 def levels(L, base, grow):
     """[bottom, top, outlines] for every height at which the union of the mapped parts changes"""
@@ -38,8 +43,15 @@ if __name__ == "__main__":
         g = [O[by[k]] if k in by else L.g[at[int(k)]] if k.isdigit() and int(k) in at else None for k in R]
         if any(q is None for q in g): print("not found", n, [k for k, q in zip(R, g) if q is None]); continue
         u = shapely.union_all(g); q = OT.query(u, predicate="intersects"); inside = q[shapely.area(shapely.intersection(O[q], u)) > (.8 if n == "stadium" else .5) * oa[q]]; out[n] = rec(max(polys(u), key=lambda p: p.area), sorted({int(i) for i in inside} | {by[k] for k in extra if k in by}), 0); out[n]["r"] = [ring(q) for q in g]
+        if n == "bialikmall": out[n]["hide"] = [i for i in out[n]["hide"] if A[i]["id"] != "w340427651"]   # the Elram tower stands on the mall
+        if n == "einav": out[n]["hide"] = []   # stands on the roof of the shopping centre
+        if n == "cityhall": q = L.g[at[203810058]].bounds; out[n]["st"] = [round(q[0], 2), round(-q[3], 2), round(q[2], 2), round(-q[1], 2)]; out[n]["hide"] = [by[k] for k in extra if k in by] or out[n]["hide"]
         if n in LEVELS and LEVELS[n][0] in at: out[n]["lv"] = levels(L, L.g[at[LEVELS[n][0]]], LEVELS[n][1])
     # Carmel Market: stalls on both sides of the mapped market street, wherever the houses leave room
+    # footbridges over the Yarkon: the line of their decks
+    import pickle; R = pickle.load(open(WORK / "roads.pkl", "rb")); q = {k: [[round(float(v), 2) for v in (x, -y, z)] for x, y, z in r["xyz"]] for r in R if r["br"] for k, m in (("wauchope", "גשר ווקופ"), ("expo", "גשר התערוכה")) if r["t"].get("name") == m and r["foot"]}
+    if len(q) == 2: out["yarkon"] = dict(ring=[], x=290, z=-2500, g=0, h=0, hide=[], **q)
+    import tayelet; q = tayelet.model(Z); out["tayelet"] = dict(ring=[], x=-750, z=100, g=0, h=0, hide=sorted({int(i) for a, b in tayelet.PERGOLA for i in shapely.STRtree(O).query(shapely.box(a - 6, b - 6, a + 6, b + 6), predicate="intersects") if O[i].area < 500}), **q)
     T = shapely.STRtree(O); W = layer("line"); l = next((W.g[i] for i in range(len(W.id)) if W.id[i] == 5013381), None); S = []
     for d in np.arange(6, l.length - 6, 2.7) if l is not None else []:
         p, q = l.interpolate(d - .5), l.interpolate(d + .5); u = np.array([q.x - p.x, q.y - p.y]); u /= np.hypot(*u); c = (np.array([p.x, p.y]) + [q.x, q.y]) / 2
@@ -53,6 +65,8 @@ if __name__ == "__main__":
     if gu: out["guards"] = dict(ring=[], x=gu[0][0], z=gu[0][2], g=0, h=0, hide=sorted(set(hi)), at=gu)
     k = next((i for i in range(len(P.t)) if P.t[i].get("man_made") == "crane" and "נמל" in P.t[i].get("name", "")), None)
     if k is not None: p = P.g[k]; out["crane"] = dict(ring=[], x=round(p.x, 2), z=round(-p.y, 2), g=2.6, h=0, hide=[])
+    for n, w in SPOTS.items():
+        for i in np.nonzero(P.id == w)[0]: p = P.g[i]; out[n] = dict(ring=[], x=round(p.x, 2), z=round(-p.y, 2), g=round(float(Z([p.x], [p.y])[0]) + .13, 2), h=0, hide=[])
     k = next((i for i in range(len(P.t)) if P.t[i].get("wikidata") == "Q6596651"), None)
     if k is not None: p = P.g[k]; out["rising"] = dict(ring=[], x=round(p.x, 2), z=round(-p.y, 2), g=round(float(Z([p.x], [p.y])[0]) + .13, 2), h=15, hide=[])
     OUT.mkdir(parents=True, exist_ok=True); (OUT / "landmarks.json").write_text(json.dumps(out, separators=(",", ":"))); print({n: (len(v["ring"]), v["g"], v["h"], v["hide"]) for n, v in out.items()})

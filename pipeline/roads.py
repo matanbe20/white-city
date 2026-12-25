@@ -28,7 +28,12 @@ def base_dem():
     with rasterio.open(RAW / "gedtm.tif") as r: a = r.read(1).astype("f4"); a = np.where(a > 1e6, np.nan, a); tr, crs = r.transform, r.crs
     wet = ~np.isfinite(a); i = nd.distance_transform_edt(wet, return_distances=False, return_indices=True); a = a[i[0], i[1]]
     out = np.zeros((H, W), "f4"); reproject(a, out, src_transform=tr, src_crs=crs, dst_transform=from_origin(x0 + OX - 1, y1 + OY + 1, 2, 2), dst_crs=CRS, resampling=Resampling.cubic_spline)
-    out = no_towers(out, x0, y1); return survey(nd.gaussian_filter(out, 9), x0, y1), x0, y1   # 18 m: the 30 m model carries bumps the size of buildings
+    out = dug(no_towers(out, x0, y1), x0, y1); import tayelet; return tayelet.lift(survey(nd.gaussian_filter(out, 9), x0, y1), x0, y1), x0, y1   # 18 m: the 30 m model carries bumps the size of buildings
+def dug(a, x0, y1, pit=(500, 125, 705, 372)):
+    """Rabin Square was a pit with heaps of earth (light rail works) when the satellites passed: stretch the ground between the streets around it"""
+    c0, r1, c1, r0 = int((pit[0] - x0) / 2), int((y1 - pit[1]) / 2), int((pit[2] - x0) / 2), int((y1 - pit[3]) / 2); p = a[r0:r1, c0:c1].copy(); s = p.copy(); p[1:-1, 1:-1] = np.median(np.r_[p[0], p[-1], p[:, 0], p[:, -1]])
+    for _ in range(12000): p[1:-1, 1:-1] = (p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 4
+    print("Rabin Square levelled, moved by", np.percentile(p - s, [1, 50, 99]).round(1), "to", np.percentile(p, [0, 50, 100]).round(1)); a[r0:r1, c0:c1] = p; return a
 def no_towers(a, x0, y1):
     """The satellites behind the global model saw the roofs of tall buildings: there it is up to 18 m too high. Bridge those spots from the ground around them, and only ever downwards."""
     L = layer("area"); K = L.sel(lambda t: (t.get("building") or t.get("building:part")) and max(num(t.get("height")), num(t.get("building:levels")) * 3.5) > 45); q = 4; b = a[::q, ::q]; h, w = b.shape
@@ -137,6 +142,16 @@ def heights(R, dem):
         act |= new
     for r, ids in zip(R, ways): r["xyz"] = np.column_stack([P[ids], h[ids]]) if len(ids) > 1 else np.zeros((0, 3))
     return R
+def over_water(R):
+    """The height model is flat along the Yarkon and leaves its bridges lying on the water. Lift them clear of it, with a ramp at both ends."""
+    L = layer("line"); Y = shapely.union_all(L.geo(lambda t: t.get("waterway") == "river" and "ירקון" in t.get("name", ""))); n = 0
+    for r in R:
+        c = r["xyz"]
+        if not r["br"] or r["rail"] or len(c) < 2: continue
+        g = shapely.LineString(c[:, :2])
+        if g.length < 40 or g.length > 260 or not g.intersects(Y): continue
+        s0 = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]; s = np.unique(np.r_[np.arange(0, g.length, 4), s0]); q = np.column_stack([np.interp(s, s0, c[:, k]) for k in range(3)]); big = not r["foot"] and g.length > 80; ramp = min(40 if big else 16, g.length * .35); f = np.clip(np.minimum(s, g.length - s) / ramp, 0, 1); top = q[:, 2] + (np.maximum(q[:, 2], 3.9 if big else 2.7) - q[:, 2]) * f * f * (3 - 2 * f); n += top.max() > q[:, 2].max() + .2; q[:, 2] = top; r["xyz"] = q
+    print("bridges lifted off the Yarkon", n)
 def fit_dem(R, dem):
     """raise or cut the ground so that it meets every street that does not run on a bridge; slopes run out over 16 m"""
     H, W = dem.a.shape; q, v, hw = [], [], []
@@ -148,5 +163,5 @@ def fit_dem(R, dem):
     dist, i = nd.distance_transform_edt(~on, return_indices=True); f = np.clip(1 - dist * 2 / 16, 0, 1); D = D[i[0], i[1]] * f * f * (3 - 2 * f); D = np.where(on, D, nd.gaussian_filter(D, 1.2)); print("  ground moved: 1/99 percentile", np.percentile(D[on], [1, 50, 99]).round(2)); return Dem((dem.a + D).astype("f4"), dem.x0, dem.y1)
 if __name__ == "__main__":
     t0 = time.time(); R = network(); print("ways", len(R), "bridges", sum(r["br"] for r in R), round(time.time() - t0, 1), flush=True); a = layer("area"); fit_widths(R, a.geo(lambda t: t.get("building", "no") not in ("no", "roof", "demolished"))); fit_kerbs(R)
-    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem)
+    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); over_water(R); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem)
     np.save(WORK / "dem.npy", d2.a); (WORK / "dem.json").write_text(json.dumps(dict(x0=int(d2.x0), y1=int(d2.y1), res=2))); pickle.dump(R, open(WORK / "roads.pkl", "wb"), 5); print("done", round(time.time() - t0, 1))

@@ -32,14 +32,24 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Mistakes found and corrected: cars braked too late for red lights above 32 km/h, 2,600 parked cars stood in or against walls and 1,200 in each other at tile borders, 11 towers had pieces hanging in the air because their main body was dropped (Toyota Tower), 12 more stood at a guessed place although the map knows it (Suzuki Tower), 217 trees and some walkers stood on railway tracks, 17,700 street lamps on medians were thrown out; in the open build all ordinary buildings disappeared because a shader condition was nested too deep (found before publishing; the tests now fail on graphics errors).
 - Tests: `tests/traffic.mjs` and `tests/drive.mjs`; `tests/accuracy.py` also checks the street network and the parked cars.
 
+## Milestone 6: Rabin Square, Ibn Gabirol and Ramat Gan (25 December 2026)
+- Rabin Square: city hall over its deck with the stairs and the pool, Tumarkin's steel pyramid, Rabin's memorial stones, Gan Ha'ir tower, Einav hall, the paving with its white bands.
+- Ibn Gabirol: grass medians, shops behind pillars along the whole street.
+- Safari: ten kinds of animals that walk, graze and stay inside their mapped enclosures, fences, the red soil. National Park: the lake house with its footbridge, Century Fountain, the playground's tents, earth banks round the ponds.
+- Bialik Mall. Century Tower on Ibn Gabirol.
+- Bus stops at their mapped places. Trees no longer stand in the river and ponds.
+- Promenade: paved from the beach to the street, raised to its real height, with stepped seating, a sea wall with railing and eleven pergolas. Two footbridges over the Yarkon have their structure, and all its bridges now stand clear of the water.
+- Fountains now have moving water.
+- Mistakes found and corrected: on the public page all ordinary buildings were invisible (the shader was too deeply nested; the tests now fail on such errors), the ground of Rabin Square and the streets beside it was up to 6 m wrong (the heights were measured while it was a pit).
+
 ## Known problems
 - Givatayim: most heights estimated, few house numbers, too few trees (no public city data found).
-- Side alleys of Carmel Market have no stalls. The Yarkon bridges are plain decks.
-- The promenade has no railings or its wave pattern yet.
+- Side alleys of Carmel Market have no stalls. Most Yarkon bridges are plain decks.
+- The older part of the promenade lacks its wave pattern.
 - Single hitches of up to 49 ms when flying very fast. No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
-- No bus lines, bus stops or station buildings of the railway yet; the timetable is invented.
+- No bus lines or station buildings of the railway yet; the timetable is invented. Parked cars stand in front of many bus stops.
 
 ## Next
-Quality presets and a lighter Rothschild Boulevard; more of the night. Then, as asked by the owner: Rabin Square and all of Ibn Gabirol Street, the rest of the seafront, Ramat Gan National Park and the Safari.
+A lighter Rothschild Boulevard, more of the night, bus lines, the Carmel Market's side alleys, planting in Givatayim.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

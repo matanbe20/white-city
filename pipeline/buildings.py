@@ -140,6 +140,11 @@ def gather(dem):
     # Microsoft outlines where neither source has a building
     t = pq.read_table(RAW / "gba.parquet"); g = shapely.make_valid(shapely.transform(shapely.from_wkb(np.array(t["wkb"].to_pylist(), object)), lambda c: c - (OX, OY))); X = np.array([o["g"] for o in B], object); T = shapely.STRtree(X); hit = np.unique(T.query(g, predicate="intersects")[0]); free = np.ones(len(g), bool); free[hit] = False; free &= shapely.area(g) > 45
     if MUNI: ta = C["Tel Aviv-Yafo"]; shapely.prepare(ta); free &= ~shapely.contains(ta, shapely.centroid(g))
+    # found by a machine in aerial photos: some "houses" are paving, awnings or playing fields. What the map calls open ground stays open; plazas and playgrounds only in Tel Aviv-Yafo, where the map has every house
+    ta = C["Tel Aviv-Yafo"]; shapely.prepare(ta); intown = shapely.contains(ta, shapely.centroid(g)); s = np.zeros((2, len(g)))
+    for n, f in enumerate((lambda t: t.get("place") == "square" or t.get("paved") == "square" or t.get("leisure") in ("pitch", "track") or t.get("natural") in ("beach", "water", "sand"), lambda t: t.get("highway") in ("pedestrian", "footway") or t.get("leisure") == "playground" or "square" in (t.get("place"), t.get("paved")))):
+        Q = np.array(a.geo(lambda t: f(t) and not t.get("building")), object); i, j = shapely.STRtree(Q).query(g, predicate="intersects"); np.maximum.at(s[n], i, shapely.area(shapely.intersection(g[i], Q[j])) / np.maximum(shapely.area(g[i]), 1e-6))
+    no = (s[0] > .5) | (intown & (s[1] > .3)); print("machine-found outlines on open ground dropped", (no & free).sum(), "of", free.sum()); free &= ~no
     ids = t["id"].to_pylist(); n0 = len(B); B += [new(max(polys(g[i]), key=lambda p: p.area), id=ids[i].replace("msIsrael_", "ms")) for i in np.nonzero(free)[0]]; print("municipal", sum(o["muni"] for o in B), "osm", sum(1 for o in B if o["id"][0] in "rw"), "microsoft", len(B) - n0, flush=True)
     c = np.array([(o["c"].x, o["c"].y) for o in B]); area = np.array([o["g"].area for o in B]); P = shapely.points(c); city = np.full(len(B), "", object)
     for n, z in C.items(): shapely.prepare(z); city[shapely.contains(z, P)] = n
@@ -295,6 +300,11 @@ def compile_one(k):
             for c in at:
                 if s and s[2].distance(c) < .5: continue
                 F += [f for f in boxat(c.x, c.y, .38, .38, ang, z0 - 1.5, lift + .1) if f[1][2] < .5]
+    elif o.get("arc"):   # shops set back behind a row of pillars, the flats above reach out over the pavement
+        back, line = o["arc"]; lift = o["gz"] + min(max(o["h"] / max(o["fl"], 1) * 1.25, 3.6), 5.5) - .45; F = extrude(g, lift, roof, under=True) + [f for f in extrude(back, z0 - 1.5, lift + .1) if f[1][2] < .5]
+        for l in lines(line):
+            n = max(1, round(l.length / 4.7))
+            for i in range(n + 1): c = l.interpolate(min(max(i * l.length / n, .3), l.length - .3)); F += [f for f in boxat(c.x, c.y, .5, .5, ang, z0 - 1.5, lift + .1) if f[1][2] < .5]
     else: F = extrude(g, z0 - 1.5, roof)
     # roof: stair head, water heaters, air conditioners
     if not src == 2 and not o["shed"] and st not in ("industrial",) and roof > z0 + 5.5:
@@ -374,6 +384,22 @@ def compile_one(k):
         if m @ n < 0: t = t[:, ::-1]
         V.append(c); N_.append(np.tile(n, (len(c), 1))); D.append(d); I.append(t + nv); nv += len(c)
     return (np.concatenate(V).astype("f4"), np.concatenate(N_).astype("f4"), np.concatenate(D).astype("f4"), np.concatenate(I).astype("u4"), src, props)
+ARCADES = {"אבן גבירול": (-620, 1960)}   # streets whose houses stand over the pavement, and between which latitudes (metres north)
+def arcades(B):
+    """Ibn Gabirol: the ground floors along the street are set back 3.6 m behind pillars (seen on photographs of many of its houses; which ones exactly is not mapped)"""
+    L = layer("line"); T = shapely.STRtree(np.array([o["g"] for o in B], object)); n = 0
+    for name, (a, b) in ARCADES.items():
+        U = shapely.union_all(shapely.intersection(L.geo(lambda t: t.get("name") == name and t.get("highway") in ("primary", "secondary", "tertiary")), shapely.box(-3000, a, 3000, b)))
+        for i in T.query(U, predicate="dwithin", distance=15.5):
+            o = B[i]; g = o["g"]
+            if not (3 <= o["fl"] <= 9 and 9 < o["h"] < 34 and o["area"] > 130 and o["y"] < 2003) or o.get("parts") or o.get("tile") or o["city"] != "Tel Aviv-Yafo": continue
+            d = g.distance(U); s = safe_cut(g, U.buffer(d + 3.6)); r = g.difference(s.buffer(.02)).buffer(-.4, join_style="mitre").buffer(.4, join_style="mitre").intersection(g)
+            if s.area < 3.6 * 5 or s.area > .45 * g.area or r.area < .5 * g.area: continue
+            e = U.buffer(d + .45).exterior if U.buffer(d + .45).geom_type == "Polygon" else U.buffer(d + .45).boundary; l = shapely.line_merge(shapely.intersection(e, g.buffer(-.3))); l = [q for q in lines(l) if q.length > 2.5]
+            if not l: continue
+            o["arc"] = (r, shapely.MultiLineString(l)); o["pil"] = 0; o["shop"] = 1; n += 1
+    return n
+def safe_cut(a, b): return shapely.make_valid(shapely.intersection(a, b))
 def chunk(ks):
     out = []
     for k in ks:
@@ -389,7 +415,7 @@ if __name__ == "__main__":
         r = np.asarray(shapely.minimum_rotated_rectangle(o["g"]).exterior.coords) if o["area"] > 1 else np.zeros((3, 2)); o["ang"] = math.atan2(r[1][1] - r[0][1], r[1][0] - r[0][0]); o["hi"] = o["gz"] + o["h"]; o["pil"] = int(o["pil"] and o["fl"] >= 2 and 7 < o["h"] < 45 and o["area"] > 70)
         spare = o["h"] - (o["fl"] * 3.0 + (2.6 if o["pil"] else .6)); o["roof"] = o["hi"] - (2.6 if spare > 1.6 and o["fl"] >= 3 and o["h"] < 45 else 0)   # the measured top is the stair head, one storey above the roof itself
     if len(dz): print("ground at buildings against the survey: median", np.median(dz).round(2), "abs 50/90 %", np.percentile(np.abs(dz), [50, 90]).round(2))
-    G = np.array([o["g"] for o in B], object); st = dict(o=[{k: o[k] for k in ("id", "lo", "hi", "gz", "roof", "ang", "st", "fl", "h", "shed", "pil", "parts", "area", "use", "tile") if k in o} for o in B], g=G)
+    print("houses with arcades", arcades(B)); G = np.array([o["g"] for o in B], object); st = dict(o=[{k: o[k] for k in ("arc", "id", "lo", "hi", "gz", "roof", "ang", "st", "fl", "h", "shed", "pil", "parts", "area", "use", "tile") if k in o} for o in B], g=G)
     order = np.argsort([o["c"].y for o in B]); R = [None] * len(B)
     with cf.ProcessPoolExecutor(12, initializer=init, initargs=(st,)) as ex:
         for r in ex.map(chunk, np.array_split(order, 240)):

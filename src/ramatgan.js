@@ -1,0 +1,46 @@
+// Ramat Gan: the house on the lake, the century fountain and the tent roof of the National Park, and Bialik Mall. Modelled by hand on mapped outlines, after photographs.
+import { PLAIN, WIN, WATER, CONC, GLASS, TILE, GLOW, frame, box, grow, scaled, wallFrame, area, mid, letters, place, jets } from './build.js'; import { bar } from './square.js';
+const W = [.82, .81, .77], h = v => { const s = Math.sin(v * 91.7) * 43758.5453; return s - Math.floor(s); };
+const cut = (P, a, b) => { const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, dx = a[0] - b[0], dz = a[1] - b[1], s = p => (p[0] - mx) * dx + (p[1] - mz) * dz, o = []; P.forEach((p, i) => { const q = P[(i + 1) % P.length], u = s(p), v = s(q); if (u >= 0) o.push(p); if (u >= 0 !== v >= 0) { const t = u / (u - v); o.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); } }); return o; };
+const cone = (B, r0, y0, r1, y1, col, k = 0) => { const n = r0.length, s = area(r0) > 0 ? 1 : -1; for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = r0[i], b = r0[j], c = r1[j], d = r1[i], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, o = Math.hypot(c[0] - b[0], c[1] - b[1]), up = ((c[0] - b[0]) * dz - (c[1] - b[1]) * dx) * s < 0 ? 1 : -1, H = y1 - y0, m = Math.hypot(H, o) || 1; B.quad([a[0], y0, a[1]], [b[0], y0, b[1]], [c[0], y1, c[1]], [d[0], y1, d[1]], [dz / l * s * H / m * (H < 0 ? -1 : 1), o / m * up, -dx / l * s * H / m * (H < 0 ? -1 : 1)], col, k); } };
+export const RAMATGAN = {
+  // the house on the lake: a white hull, a deck of glass over a band of timber, a small bridge house on top
+  lakehouse(B, d) {
+    const y = d.lo + .15, hull = d.r[0], deck = grow(d.r[1], -.35), cab = scaled(hull, .74), wood = [.50, .27, .13];
+    cone(B, scaled(hull, .94), y - 1.6, hull, y + 1.35, W); B.walls(hull, y + 1.35, y + 2.45, [.62, .62, .60], WIN, [1.55, 1.25, .86, .80]); cone(B, hull, y + 2.45, scaled(hull, 1.08), y + 3.25, W); B.walls(hull, y + .2, y + .32, [.30, .30, .29]);
+    B.flat(deck, y + 3.2, W, PLAIN, -1); B.walls(deck, y + 3.2, y + 3.75, wood); B.flat(deck, y + 3.75, [.4, .36, .3]); B.walls(grow(deck, -.12), y + 3.75, y + 6.15, [.66, .70, .67], GLASS, [1.25, 1.2, .07, .10]); B.slab(grow(deck, .75), y + 6.15, y + 6.42, [.70, .68, .60]);
+    B.walls(cab, y + 6.42, y + 8.7, W, WIN, [2.1, 2.5, .74, .56]); B.slab(grow(cab, .7), y + 8.7, y + 8.95, [.72, .70, .63]); const c = mid(cab); B.lathe(c[0], c[1], [[.05, y + 8.9], [.03, y + 12.5]], [.5, .5, .5], PLAIN, 6);
+    // white railings along the footbridge and round the landing
+    const c0 = mid(hull), R = d.r[2], far = R.reduce((m, q) => Math.max(m, Math.hypot(q[0] - c0[0], q[1] - c0[1])), 0), rail = [.86, .85, .82], g = y + .5;
+    R.forEach((a, i) => { const b = R[(i + 1) % R.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), m = [(a[0] + b[0]) / 2 - c0[0], (a[1] + b[1]) / 2 - c0[1]]; if (l < .05 || Math.hypot(...m) > far - 2) return; const f = wallFrame(a, b, g), k = Math.max(1, Math.round(l / 1.6)); for (let j = 0; j < k; j++) box(B, f, -l / 2 + j * l / k - .03, -l / 2 + j * l / k + .03, -.1, 1.08, -.14, -.08, rail); box(B, f, -l / 2 - .03, l / 2 + .03, 1.05, 1.11, -.16, -.06, rail); for (const v of [.3, .55, .8]) box(B, f, -l / 2, l / 2, v, v + .025, -.12, -.10, rail); });
+    const door = Math.min(...hull.map(q => q[0])), q = hull.find(v => v[0] === door), f = frame(q[0], y, q[1], -Math.PI / 2); box(B, f, -1, 1, .2, 2.35, -.6, .10, [.20, .17, .14]);
+  },
+  // Century Fountain: jets out of a red paved square with a white rim
+  centuryfountain(B, d, add) {
+    const r = d.r[0], y = d.g + .12, c = mid(r); B.walls(r, y - .8, y + .16, W, CONC); B.flat(r, y + .16, W, CONC); B.flat(grow(r, -2.2), y + .175, [.50, .27, .20], TILE);
+    add(jets(Array.from({ length: 21 }, (_, k) => { const i = k < 18, a = k * (i ? .34907 : 2.0944), R = i ? 5 : 1.1; return [c[0] + Math.cos(a) * R, y + .17, c[1] + Math.sin(a) * R, i ? 2.3 + h(k) * .8 : 5.5 + h(k) * 1.5, i ? .07 : .12]; })));
+  },
+  // the big white tents over the playground: every cell of cloth hangs from its own mast
+  tents(B, d) {
+    const r = d.r[0], y = d.g, at = [[440, 215], [620, 250], [320, 255], [250, 365], [425, 385], [512, 295], [600, 425], [312, 445], [400, 570], [205, 500], [530, 560], [135, 610], [260, 610]].map(([x, z]) => [4490 + x / 9.33, 3310 + z / 9.33]);
+    at.forEach((p, i) => { let P = r; at.forEach((q, j) => { if (i !== j && P.length) P = cut(P, p, q); }); if (P.length < 3) return; P = P.flatMap((a, n) => { const b = P[(n + 1) % P.length], k = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2)); return Array.from({ length: k }, (_, t) => [a[0] + (b[0] - a[0]) * t / k, a[1] + (b[1] - a[1]) * t / k]); });
+      const A = Math.abs(area(P)), H = 5.5 + Math.sqrt(A) * .42, lo = 4.4, s = (a, t) => [a[0] + (p[0] - a[0]) * t, a[1] + (p[1] - a[1]) * t], Y = t => y + lo + (H - lo) * (t * .35 + t ** 3 * .65), n = 8, sg = area(P) > 0 ? 1 : -1; for (let j = 0; j < n; j++) { const t0 = .02 + j / n * .955, t1 = .02 + (j + 1) / n * .955, slope = (Y(t1) - Y(t0)) / ((t1 - t0) * Math.sqrt(A) * .55); P.forEach((a, m) => { const b = P[(m + 1) % P.length], nn = (q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, w = Math.hypot(1, slope); return [(q[0] - p[0]) / l * slope / w, 1 / w, (q[1] - p[1]) / l * slope / w]; }, V = [s(a, t0), s(b, t0), s(b, t1), s(a, t1)], Q = V.map((v, k) => [v[0], Y(k < 2 ? t0 : t1), v[1]]); B.quad(...Q, [nn(a), nn(b), nn(b), nn(a)], [.86, .85, .82]); B.quad(...Q, [nn(a), nn(b), nn(b), nn(a)].map(v => v.map(e => -e)), [.62, .61, .58]); }); }
+      if (A > 60) B.lathe(p[0], p[1], [[.16, y - .5], [.16, y + H + .5], [.02, y + H + 1.6]], [.30, .32, .34], PLAIN, 8); });
+    r.forEach((a, i) => { const b = r[(i + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > 7) { const q = [(a[0] * 3 + b[0]) / 4, (a[1] * 3 + b[1]) / 4]; B.lathe(q[0], q[1], [[.10, y - .5], [.10, y + 4.5]], [.75, .75, .73], PLAIN, 8); } });
+  },
+  // Bialik Mall after its rebuilding: shops behind pillars, white panels, a dark crown with a net of triangles, the glass entrance on the corner
+  bialikmall(B, d, add) {
+    const r = d.r[0], y = d.g, grey = [.17, .175, .18], navy = [.085, .105, .13], line = [.58, .60, .62], pan = [.76, .765, .77], H = 17, S = grow(r, -3.4), n = r.length;
+    B.walls(S, y - 1, y + 4.7, [.42, .42, .41], GLASS, [3.2, 4.2, .08, .16]); B.flat(r, y + 4.6, [.60, .60, .58], PLAIN, -1); B.walls(r, y + 4.6, y + 10.3, pan, CONC); B.walls(grow(r, .12), y + 10.3, y + 11.8, grey); B.flat(grow(r, .12), y + 11.8, grey); B.flat(grow(r, .12), y + 10.3, grey, PLAIN, -1); B.walls(r, y + 11.8, y + H, navy); B.walls(grow(r, -.3), y + H, y + H - .01, navy); B.flat(r, y + H, [.52, .51, .48]);
+    r.forEach((a, i) => { const b = r[(i + 1) % n], f = wallFrame(a, b, y), l = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(l / 2.9)), w = l / k, P = (u, v) => [u, v];
+      for (let j = 0; j <= Math.round(l / 6.2); j++) { const u = -l / 2 + .6 + (l - 1.2) * j / Math.round(l / 6.2); box(B, f, u - .45, u + .45, -1, 4.6, -1.0, -.1, pan, CONC); }
+      const seg = (u0, v0, u1, v1) => { const L = Math.hypot(u1 - u0, v1 - v0), x = -(v1 - v0) / L * .05, z = (u1 - u0) / L * .05; B.quad(f(u0 - x, v0 - z, .07), f(u1 - x, v1 - z, .07), f(u1 + x, v1 + z, .07), f(u0 + x, v0 + z, .07), f.n(0, 0, 1), line); };
+      for (let j = 0; j < k; j++) { const u = -l / 2 + j * w; for (const [v0, v1] of [[11.8, 14.4], [17, 14.4]]) { seg(u, v0, u + w / 2, v1); seg(u + w / 2, v1, u + w, v0); } if (h(j + i * 13) > .62) { const v = h(j * 3 + i) > .5 ? [11.8, 14.4] : [17, 14.4], q = [f(u + .1, v[0], .04), f(u + w - .1, v[0], .04), f(u + w / 2, v[1], .04)]; B.tri(q, f.n(0, 0, 1), [[0, 0, 0, 1], [1, 0, 0, 1], [1, 1, 0, 1]], h(j + 5) > .5 ? [.13, .19, .25] : [.24, .25, .26], PLAIN, [1, 1, 0, 0]); } } seg(-l / 2, 14.4, l / 2, 14.4); });
+    B.flat(grow(r, -2.2), y + 4.55, [.9, .86, .74], GLOW, -1); B.walls(S, y + 3.7, y + 4.5, [.9, .86, .74], GLOW);
+    // the entrance on the west corner
+    const e = r.map((a, i) => [a, r[(i + 1) % n]]).sort((p, q) => p[0][0] + p[1][0] - q[0][0] - q[1][0])[0], l = Math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1]), f = wallFrame(e[0], e[1], y), w = l / 2 - 1.2;
+    box(B, f, -w, w, 4.7, 12.4, -.2, .85, [.30, .36, .42], GLASS, [1.5, 1.45, .05, .08]); for (const [a, b, p, q] of [[-w - .5, w + .5, 12.4, 13.0], [-w - .5, w + .5, 4.2, 4.7], [-w - .5, -w, 4.2, 13], [w, w + 1.4, -1, 13]]) box(B, f, a, b, p, q, -.3, 1.15, grey); for (let i = 0; i < 3; i++) box(B, f, -l / 2 - i * .3, l / 2 + i * .3, -1, .42 - i * .14, -3.4, 1.4 + i * .4, [.62, .58, .52], CONC);
+    const HEB = '800 $px "Segoe UI", Arial, sans-serif'; add(place(letters('קניון ביאליק', 2.1, HEB, [.16, .30, .92], 2.4), f, 0, 14.0, .5)); [[.01, .26, .60], [.72, .38, .02], [.17, .42, .03], [.55, .02, .17]].forEach((c, i) => box(B, f, -3.4 + i * 1.75, -2.05 + i * 1.75, 15.0 + (i % 2) * .12, 16.4 + (i % 2) * .12, .1, .5, c));
+    const J = r.map((a, i) => [a, r[(i + 1) % n]]).sort((p, q) => Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]) - Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])); for (const s of J.slice(0, 2)) { const g = wallFrame(s[0], s[1], y); box(B, g, -13, 13, 11.9, 14.3, 0, .25, [.12, .16, .20], GLASS, [1.4, 2.3, .05, .08]); }
+  },
+};

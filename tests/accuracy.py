@@ -78,4 +78,15 @@ for s, no, city, lat, lon in [("אבן גבירול", "69", TA, 32.08155, 34.780
     if q is None: check(f"address {s} {no}", False, "missing"); continue
     p, _ = near(lat, lon); d = np.hypot(F["x"][q] - p.x, F["n"][q] - p.y); check(f"address {s} {no}, {city}", d < 80, f"{d:.0f} m off, building height {A[F['b'][q]]['h']:.0f} m")
 n = {c: sum(k for k, sc in zip(F["count"], F["sc"]) if F["cities"][sc][1] == c) for c in (TA, RG, GV)}; check("addresses in Tel Aviv, Ramat Gan, Givatayim", n[TA] > 5e4, n)
+z = Z(*np.meshgrid(np.arange(575, 660, 10.), np.arange(190, 350, 10.))); check("Rabin Square is level ground (houses around it: 9.4 to 11 m)", 8.5 < z.min() and z.max() < 12, f"{z.min():.1f} to {z.max():.1f} m")
+q = [A[j]["id"] for j in T.query(shapely.box(582, 180, 655, 345), predicate="intersects") if A[j]["h"] > 5]; check("no house stands on Rabin Square", not q, q)
+import tayelet; en, ex, eh, ew, _ = tayelet.edge(); m = (en > -1040) & (en < 720); z = Z(ex[m] + 8, en[m]); s0 = Z(ex[m] - ew[m] - 6, en[m]); check("the promenade lies at the level of its hotels, above the sand", np.abs(z - eh[m]).max() < 1.2 and np.median(z - s0) > 1.5, f"off by up to {np.abs(z - eh[m]).max():.1f} m, {np.median(z - s0):.1f} m above the beach")
+ZO = json.loads((OUT / "zoo.json").read_text()); ar = layer("area"); zg = ar.g[list(ar.id).index(1003998576)]; q = np.array([v for k in ZO["herds"] for v in k["p"]]); pt = shapely.points(q[:, 0], -q[:, 1]); check("animals stay inside the Safari and out of its houses", shapely.contains(zg, pt).all() and not len(T.query(pt, predicate="within")[0]), f"{len(q)} places, {len(ZO['herds'])} herds")
+wet = 0
+for f in (WORK / "tiles").glob("*.npz"):
+    d = np.load(f); k = d["gC"][d["gI"][:, 0]] == 13
+    if k.any() and len(d["trees"]): wet += len(np.unique(shapely.STRtree(shapely.polygons(d["gV"][d["gI"][k]][:, :, :2])).query(shapely.points(d["trees"][:, :2]), predicate="within")[0]))
+check("no tree stands in the water: under 20", wet < 20, wet)
+BS = np.array(json.loads((OUT / "stops.json").read_text())); hit = T.query(shapely.points(BS[:, 0], -BS[:, 1]), predicate="within")[0]; check("bus stops at their mapped places, none inside a house", len(BS) > 1000 and not len(hit), f"{len(BS)}, {len(set(hit))} inside")
+LJ = json.loads((OUT / "landmarks.json").read_text()); q = [k for k in "cityhall ganhair einav tumarkin rabin century lakehouse centuryfountain tents bialikmall tayelet stadium mall spiral dan hilton habima clock".split() if k not in LJ]; check("hand-made landmarks have their place", not q, q or len(LJ))
 h = np.array([a["h"] for a in A]); g = np.array([a["g"] for a in A]); check("no building without height or under the sea", (h > 1.5).all() and (g > -1.5).all(), f"lowest {h.min():.1f}, ground {g.min():.1f} to {g.max():.1f}"); print("failed", bad); sys.exit(bool(bad))
