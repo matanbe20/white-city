@@ -196,7 +196,7 @@ if __name__ == "__main__":
     for k in L.sel(lambda t: t.get("highway") in wide and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no" and t.get("footway") not in ("sidewalk", "crossing") and t.get("indoor") != "yes" and t.get("access") not in ("private", "no")):
         t, g = L.t[k], L.g[k]; m = g.interpolate(.5, normalized=True); q = 3. if t["highway"] == "pedestrian" else 2.5 if shapely.intersects(beach, g) else .3; fown[int(m.x // TS), int(m.y // TS)].append(len(foot)); foot.append((g, wide[t["highway"]], q))
     sh = layer("point"); sh = sh.g[sh.sel(lambda t: t.get("shop") not in (None, "vacant") or t.get("amenity") in ("cafe", "restaurant", "bar", "fast_food", "pub", "ice_cream", "marketplace"))]; C = cities(); zone = shapely.union_all([shapely.make_valid(C[k]).buffer(200) for k in ("Tel Aviv-Yafo", "Ramat Gan", "Givatayim")]); print("detailed area km2", round(zone.area / 1e6, 1), "footpaths", len(foot), "places to go", len(sh))
-    ga = L.sel(lambda t: t.get("highway") == "service" and t.get("service") == "parking_aisle"); posts = np.concatenate([S["trees"][:, :2], S["lamps"][:, :2], sig[:, :2], *(BS[:, :2] + BS[:, 2:] * a + BS[:, [3, 2]] * (b, -b) for a in (-1.8, -.9, 0, .9, 1.8) for b in (-.5, .3)), tayelet.wall()]); p = WORK / "traffic_state.pkl"
+    ga = L.sel(lambda t: t.get("highway") == "service" and t.get("service") == "parking_aisle"); posts = np.concatenate([S["trees"][:, :2], S["lamps"][:, :2], sig[:, :2], *(BS[:, :2] + BS[:, 2:] * a + BS[:, [3, 2]] * (b, -b) for a in (-1.8, -.9, 0, .9, 1.8) for b in (-.5, .3)), tayelet.wall(), __import__("fuel").posts()]); p = WORK / "traffic_state.pkl"
     pickle.dump(dict(R=R, own=dict(own), foot=foot, fown=dict(fown), zone=zone, posts=posts, shops=shapely.get_coordinates(sh), stops=BS, zebra=cross[:, :2], aisle=np.array([L.g[k] for k in ga], object), lots=np.array([p for g in layer("area").geo(lambda t: t.get("amenity") == "parking" and t.get("parking") not in ("underground", "multi-storey", "rooftop", "street_side")) for p in shapely.get_parts(g) if p.geom_type == "Polygon"], object)), open(p, "wb"), 5); np.save(WORK / "sigcode.npy", np.column_stack([sig[:, :2], code])); print("network", round(time.time() - t0, 1), "s", flush=True)
     ids = {L.id[k]: L.t[k] for k in L.sel(lambda t: t.get("railway") in ("rail", "light_rail"))}; way = []   # what trains and trams run on: through tracks only
     for tram in (0, 1):
@@ -215,12 +215,14 @@ if __name__ == "__main__":
     print("failed", len(bad), bad[:3]); a = np.array(n); print("tiles", len(n), "streets, parked cars, km of walks", a.sum(0).round(), round(time.time() - t0, 1), "s")
     if bad: sys.exit("streets are missing: stopping")
     # the whole city at once: tiles do not know what their neighbours parked, and streets run close to walls
-    FS = sorted((WORK / "traffic").glob("*.npz")); CA = [np.load(f)["cars"] for f in FS]; at = np.repeat(np.arange(len(FS)), [len(c) for c in CA]); P = np.concatenate(CA); O = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); keep = np.ones(len(P), bool)
+    FS = sorted((WORK / "traffic").glob("*.npz")); CA = [np.load(f)["cars"] for f in FS]; at = np.repeat(np.arange(len(FS)), [len(c) for c in CA]); P = np.concatenate(CA); O = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); keep = np.ones(len(P), bool); import fuel; O = np.delete(O, sorted(fuel.own(O)))   # one may park under the canopy of a filling station
+    for q in fuel.outlines(): keep &= ~shapely.contains_xy(q.buffer(4.5), P[:, 0], P[:, 1])   # but not in the way of the pumps
+    fc = fuel.cars(shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True))); ft = np.array([next((k for k, f in enumerate(FS) if f.stem == f"{math.floor(x / TS)}_{math.floor(y / TS)}"), -1) for x, y in fc[:, :2]]); fc, ft = fc[ft >= 0], ft[ft >= 0]; P = np.concatenate([P, np.column_stack([fc[:, :2], Z(fc[:, 0], fc[:, 1]) + .02, fc[:, 2:]])]); at = np.concatenate([at, ft]); keep = np.concatenate([keep, np.ones(len(fc), bool)]); print("cars at pumps", len(fc))
     keep[np.unique(STRtree(O).query(shapely.points(P[:, :2]), predicate="dwithin", distance=.8)[0])] = False; inwall = int((~keep).sum())
     sp = np.array(SIZE)[P[:, 4].astype(int)] / 2; D = np.column_stack([np.cos(P[:, 3]), np.sin(P[:, 3])]); pr = cKDTree(P[:, :2]).query_pairs(2 * float(sp.max()) + .2, output_type="ndarray"); pr = pr[at[pr[:, 0]] != at[pr[:, 1]]]; cut = 0
     for m, n in pr:
         if not (keep[m] and keep[n]): continue
         v = P[n, :2] - P[m, :2]
         if all(abs(v @ u) < sum(sp[z] * abs(D[z] @ u) + .92 * abs(D[z, 0] * u[1] - D[z, 1] * u[0]) for z in (m, n)) for w in (m, n) for u in (D[w], np.array([-D[w, 1], D[w, 0]]))): keep[n] = False; cut += 1
-    for t in np.unique(at[~keep]): np.savez(FS[t], cars=P[(at == t) & keep])
+    for t in np.unique(np.concatenate([at[~keep], ft])): np.savez(FS[t], cars=P[(at == t) & keep])
     print("parked cars taken out: at walls", inwall, "in each other over tile borders", cut)

@@ -8,7 +8,7 @@ function points(scene, name, attr, R, power, near, place) { // place(): { at: wo
   const m = glowMat(), c = varying(vec3(0), 'ptC' + name);
   m.vertexNode = Fn(() => {
     const p = place(), v = cameraViewMatrix.mul(vec4(p.at, 1)), d = max(v.z.negate(), 1), px = d.mul(2).div(cameraProjectionMatrix.element(1).element(1).abs().mul(screenSize.y)), r = max(float(R), px.mul(1.15)); // metres
-    c.assign(p.col.mul(min(float(R).div(r).pow(1.15).mul(2.6), 1).mul(smoothstep(near, near * 1.6 + 1, d)).mul(mix(1, .35, smoothstep(3000, 12000, d))).mul(power).mul(U.night)));
+    c.assign(p.col.mul(min(float(R).div(r).pow(1.15).mul(2.6), 1).mul(smoothstep(near, near * 1.6 + 1, d)).mul(mix(1, .13, smoothstep(2000, 8000, d))).mul(power).mul(U.night)));
     return cameraProjectionMatrix.mul(v.add(vec4(positionGeometry.xy.mul(r), r.add(.6), 0)));
   })();
   m.colorNode = c.mul(smoothstep(1, .25, varying(positionGeometry.xy).length())); const x = new THREE.Mesh(g, m); x.frustumCulled = false; x.name = name; x.matrixAutoUpdate = false; scene.add(x); return x;

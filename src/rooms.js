@@ -1,0 +1,21 @@
+// Rooms behind lit windows at night: the view ray goes on through the pane into a box with walls, floor and ceiling, lit by one lamp (a home) or by rows of ceiling lights (an office).
+// Nothing is stored: size, colours, curtains and furniture come from a few random numbers of the window
+import { vec3, float, select, min, max, abs, dot, fract, step, smoothstep, mix, sin } from 'three/tsl'; import { U } from './env.js';
+const safe = c => select(abs(c).lessThan(1e-3), 1e-3, c), band = (v, a, b, e = .02) => smoothstep(float(a).sub(e), float(a).add(e), v).mul(smoothstep(float(b).add(e), float(b).sub(e), v));
+/** x, y: where the ray meets the pane, metres from the room's left wall and floor. w, h, d: the room. v: unit ray, z negative inward. r: four random numbers. s: 0…1 across the opening, for curtains */
+export function room(x, y, w, h, d, v, r, s, office, px) {
+  const zi = max(v.z.negate(), .06), tx = max(select(v.x.greaterThan(0), w.sub(x), x.negate()).div(safe(v.x)), 0), ty = max(select(v.y.greaterThan(0), h.sub(y), y.negate()).div(safe(v.y)), 0), tz = d.div(zi), t = min(tz, min(tx, ty)).toVar(), P = vec3(x.add(v.x.mul(t)), y.add(v.y.mul(t)), zi.mul(t)).toVar(), back = tz.lessThanEqual(t.add(1e-4)), flat = ty.lessThanEqual(t.add(1e-4)).and(back.not()), top = flat.and(v.y.greaterThan(0));
+  // a home: a lamp under the ceiling, brighter near it, a picture and low furniture along the far wall, a cupboard at the side
+  const L = vec3(w.mul(r.x.mul(.4).add(.3)), h.sub(.55), d.mul(r.y.mul(.3).add(.35))), D = L.sub(P), q = dot(D, D), c = select(back, abs(D.z), select(flat, abs(D.y), abs(D.x))).div(q.sqrt().add(.05)), I = c.div(q.add(.5)).mul(2.3).add(.13);
+  const wall = mix(mix(vec3(.72, .63, .50), vec3(.66, .66, .62), r.z), vec3(.50, .56, .55), step(.86, r.y)), pic = band(P.x, w.mul(r.y.mul(.5).add(.18)), w.mul(r.y.mul(.5).add(.18)).add(r.z.mul(.6).add(.5))).mul(band(P.y, 1.35, r.x.mul(.4).add(1.75))).mul(step(.3, r.w)), low = band(P.x, w.mul(r.w.mul(.4)), w.mul(r.w.mul(.4).add(.55))).mul(step(P.y, r.x.mul(.35).add(.62))), cup = step(d.mul(.55), P.z).mul(step(P.y, 2.05)).mul(step(r.w, .45));
+  const face = select(back, mix(mix(wall, vec3(.16, .15, .15), pic.mul(.75)), vec3(.17, .12, .09), low.mul(.85)), select(top, vec3(.80, .78, .73), select(flat, vec3(.30, .21, .14), mix(wall, vec3(.22, .15, .10), cup.mul(.8))))), O = vec3(x, y, 0), W = vec3(L.x, L.y, L.z.negate()).sub(O), tl = dot(W, v), off = max(dot(W, W).sub(tl.mul(tl)), 0), bulb = smoothstep(.05, .015, off).mul(1.6).add(float(.012).div(off.add(.03))).mul(step(0, tl)).mul(step(tl, t.add(.3)));
+  const tv = step(.90, r.z).mul(step(.25, r.x)), blue = vec3(.30, .46, .85).mul(sin(U.time.mul(r.x.mul(2).add(1.1)).add(r.y.mul(60))).mul(sin(U.time.mul(2.7).add(r.w.mul(40)))).mul(.25).add(.55)), home = mix(face.mul(I).mul(1.35).add(bulb), face.mul(blue).mul(I.mul(.35).add(.12)), tv);
+  // an office: rows of ceiling lights that are the brightest thing in view, pale far wall, dark desks and partitions below
+  const fine = smoothstep(.22, .07, px), row = mix(float(.17), band(fract(P.x.div(1.8)), .30, .70, .03).mul(band(fract(P.z.div(2.4).add(r.x)), .40, .62, .04)), fine), desk = step(P.y, r.y.mul(.4).add(.85)), fade = smoothstep(9, 0, P.z).mul(.55).add(.45);
+  const work = select(top, mix(vec3(.24, .25, .25), vec3(1.5, 1.5, 1.42), row), select(flat, vec3(.09, .09, .095), mix(vec3(.40, .40, .38).mul(P.y.div(h).mul(.5).add(.5)), vec3(.07, .075, .08), desk.mul(.85)))).mul(fade);
+  // curtains and thin blinds glow softly; some are drawn right across
+  const side = r.x.mul(.30).add(.05), cur = max(max(step(s, side), step(side.oneMinus(), s)).mul(step(.38, r.w)), step(r.y, .24)).mul(office.select(0, 1)), fold = mix(float(.8), sin(x.mul(r.z.mul(16).add(34))).mul(.22).add(.8), smoothstep(.06, .02, px)), veil = mix(vec3(.46, .38, .27), vec3(.40, .36, .30), r.z).mul(fold).mul(smoothstep(0, 1, y.div(h)).mul(.6).add(.35)).mul(tv.mul(-.7).add(1)).mul(.62);
+  return mix(select(office, work, home), veil, cur.mul(.93));
+}
+/** the lamp of a home and how bright it is: many dim, a few bright */
+export const lamp = r => mix(mix(vec3(1, .60, .29), vec3(1, .77, .50), r.x), vec3(.90, .95, 1), step(.88, r.y)).mul(r.z.mul(r.z).mul(.95).add(.22));

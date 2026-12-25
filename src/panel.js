@@ -11,13 +11,15 @@ export class Panel {
 <div class="two"><button id="run" aria-pressed="false">Run the day</button><button id="now">Tel Aviv now</button></div>
 <div class="row"><label for="date">Date</label><input id="date" type="date" min="1990-01-01" max="2060-12-31" required></div>
 <fieldset><legend>Weather</legend><div class="seg">${Object.entries(NAMES).map(([k, v]) => `<label><input type="radio" name="wx" value="${k}"><span>${v}</span></label>`).join('')}</div></fieldset>
-<div class="row"><label for="gfx">Graphics</label><select id="gfx">${Object.entries(Q).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div><p id="fps"></p></section>`;
+<div class="row"><label for="gfx">Graphics</label><select id="gfx">${Object.entries(Q).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div><p id="fps"></p>
+<fieldset id="plans"><legend>Future projects</legend><label class="tick"><input type="checkbox" id="vc"><span>Vertical City, Ramat Gan</span></label></fieldset></section>`;
     const $ = this.$ = s => el.querySelector(s); $('#chip').onclick = () => { this.toggle(); $('#chip').blur(); };
     $('#time').oninput = e => app.set({ h: +e.target.value, play: false }); $('#time').onchange = e => e.target.blur(); $('#run').onclick = e => { app.set({ play: !app.state.play }); e.currentTarget.blur(); };
     $('#now').onclick = e => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date()).map(x => [x.type, +x.value])); app.set({ y: p.year, m: p.month, d: p.day, h: p.hour + p.minute / 60, play: false }); e.currentTarget.blur(); };
     $('#date').onchange = e => { if (!e.target.validity.valid || !e.target.value) { this.key = ''; return; } const [y, m, d] = e.target.value.split('-').map(Number); app.set({ y, m, d }); };
     el.addEventListener('change', e => { if (e.target.name === 'wx') { app.set({ weather: e.target.value }); e.target.blur(); } }); $('#gfx').onchange = e => { app.quality.set(e.target.value); e.target.blur(); };
     addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (e.code === 'Escape' && el.contains(e.target)) e.target.blur(); return; } if (e.code === 'KeyT') { document.exitPointerLock?.(); this.toggle(); } });
+    const vc = $('#vc'), KEY = 'future'; try { vc.checked = localStorage.getItem(KEY) === '1'; } catch { /* private window */ } if (new URLSearchParams(location.search).has('future')) vc.checked = true; if (vc.checked) app.landmarks.future(true); vc.onchange = () => { app.landmarks.future(vc.checked); try { localStorage.setItem(KEY, vc.checked ? '1' : '0'); } catch { /* same */ } vc.blur(); };
     app.quality.onchange = () => { this.key = ''; }; this.f = 0;
   }
   toggle(on = this.$('#set').hidden) { this.$('#set').hidden = !on; this.$('#chip').setAttribute('aria-expanded', on); this.key = ''; }

@@ -13,6 +13,10 @@ TOWERS |= dict(dan=(["491790921", "491790917"], []), hilton=(["491906167", "4919
 TOWERS |= dict(cityhall=(["31786632", "203810057", "203810095"], ["m64468", "m23862"]), ganhair=(["90843660"], ["m62963"]), einav=(["491297758"], []), century=(["539793996", "539793692", "539793697", "539793695"], ["m28917", "m28918", "m28919", "m28920"]))
 # Ramat Gan (src/ramatgan.js): the National Park's lake house, fountain and tents, and Bialik Mall
 TOWERS |= dict(lakehouse=(["1004176296", "1167851532", "15796095"], ["g6353"]), centuryfountain=(["503211675"], []), tents=(["391603162"], []), bialikmall=(["129843506"], []))
+# the Diamond Exchange district
+# two shops asked for by name (src/shops.js)
+TOWERS |= dict(tuval20=(["194838555"], ["g494"]), yehudit19=(["157388106"], ["g551"]))
+TOWERS |= dict(gibor=(["1182741435"], []), ayalontower=(["1182746852"], []), leonardo=(["1587070015"], []), diamond=(["91065424"], []), shimshon=(["503467605"], []), maccabi=(["126469107"], []), noam=(["342512964"], []), crystal=(["1587568911"], []), onetower=(["1413824344"], []), timetower=(["506502615"], []), samsung=(["173056759"], []), shoham=(["1587568900"], []), avgad=(["91213742"], []), silver=(["183322045"], []), shap=(["1587816824"], []), insurance=(["173059129"], []), hugi=(["173059130"], []), gindi=(["173057897", "173057898"], []), twins=(["503370416", "166149796"], []), hakikar=(["173057353"], []), beyond=(["1250693015"], []), hitower=(["860931324"], []), shachar=(["367017464"], []), exchange=(["1512319050", "1512319051"], []), oz=(["91213741", "91213740"], []))
 SPOTS = dict(tumarkin=1067614291, rabin=3176663724)   # monuments mapped as points
 LEVELS = dict(isrotel=(90843668, 3), opera=(87700339, 2))
 ALLEYS = (182735292, 37557857, 182735295, 157902459, 43513543, 182735296, 182735297, 312911734, 469428063, 619898535, 182735293)   # side streets of Carmel Market
@@ -52,7 +56,12 @@ if __name__ == "__main__":
     # footbridges over the Yarkon: the line of their decks
     import pickle; R = pickle.load(open(WORK / "roads.pkl", "rb")); q = {k: [[round(float(v), 2) for v in (x, -y, z)] for x, y, z in r["xyz"]] for r in R if r["br"] for k, m in (("wauchope", "גשר ווקופ"), ("expo", "גשר התערוכה")) if r["t"].get("name") == m and r["foot"]}
     if len(q) == 2: out["yarkon"] = dict(ring=[], x=290, z=-2500, g=0, h=0, hide=[], **q)
+    v = {k: [[round(float(v), 2) for v in (x, -y, z)] for x, y, z in r["xyz"]] for r in R for k, i in (("ussishkin", 30780461), ("yehudit", 321303490)) if r["id"] == i}; print("bridges", list(v))
+    if len(v) == 2: out["crossings"] = dict(ring=[], x=1300, z=-500, g=0, h=0, hide=[], **v)
     import tayelet; q = tayelet.model(Z); out["tayelet"] = dict(ring=[], x=-750, z=100, g=0, h=0, hide=sorted({int(i) for a, b in tayelet.PERGOLA for i in shapely.STRtree(O).query(shapely.box(a - 6, b - 6, a + 6, b + 6), predicate="intersects") if O[i].area < 500} | {int(i) for d in tayelet.decks() for i in shapely.STRtree(O).query(d, predicate="intersects") if shapely.intersection(O[i], d).area > .35 * O[i].area}), **q)   # what is built in below a deck is no house on it
+    # planned and being dug: the plot is mapped, the towers are drawn only on request (src/future.js). What a machine once saw there is gone
+    if 157445606 in at: q = L.g[at[157445606]]; out["verticalcity"] = rec(q, [int(i) for i in shapely.STRtree(O).query(q.buffer(3), predicate="intersects") if A[i]["id"][:2] == "ms" and shapely.intersection(O[i], q).area > .4 * O[i].area], 0); out["verticalcity"]["r"] = [ring(q)]
+    import fuel, stations; out["fuel"] = fuel.model(Z, O); out["stations"] = stations.model(Z, O)
     T = shapely.STRtree(O); W = layer("line"); l = next((W.g[i] for i in range(len(W.id)) if W.id[i] == 5013381), None); S = []
     for d in np.arange(6, l.length - 6, 2.7) if l is not None else []:
         p, q = l.interpolate(d - .5), l.interpolate(d + .5); u = np.array([q.x - p.x, q.y - p.y]); u /= np.hypot(*u); c = (np.array([p.x, p.y]) + [q.x, q.y]) / 2

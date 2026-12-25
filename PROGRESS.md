@@ -50,13 +50,25 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Night: warmer white street light that no longer washes out streets with many lamps.
 - Mistakes found and corrected: parked cars stood in the bays of bus stops, cafés on the beach without a recorded height were drawn up to 17 m tall, roof equipment of replaced buildings hung in the air, lumps in the path below the promenade's wall. `tests/accuracy.py` checks the bus lines, the bays and the beach.
 
+## Milestone 8: the Diamond Exchange district, ToHa, filling stations and railway stations (25 December 2026)
+- Diamond Exchange district: 29 towers in and around it rebuilt one by one after photographs (with Beyond, Hi Tower and Shachar Tower in Givatayim), with their published heights where there are any. Lighter and darker panes on the Atrium tower.
+- ToHa 1 and 2 rebuilt from the architects' drawings: one bent block on three widening legs, stone panels, the roof garden; bronze legs and dark bands on the second.
+- 40 filling stations with canopies measured on aerial photos, pumps, cars at the pumps, price signs of invented brands.
+- Railway stations Savidor, HaShalom, HaHagana and University: roofs, halls, footbridges, platforms with name boards in three languages.
+- Ussishkin bridge with its steel trusses, Yehudit bridge with its white arches and pebble seats.
+- Trains, trams and buses after photographs: red double-deck coaches with a grey electric locomotive and a driver's cab at the other end, white and blue Siemens double-deckers with orange doors, white Red Line trams in four joined parts, city buses in the companies' colours with three doors on the kerb side.
+- Sar HaMashkaot at 20 Tuval Street and Zamir Tricks at 19 Yehudit Street, with their real signs (asked for by name).
+- Vertical City, a planned project: three towers on their mapped plot, off until switched on in the menu.
+- Lit windows at night are rooms: walls, floor, lamp, curtains and furniture that shift as you move, rows of ceiling lights in offices, fewer of them on. Shop windows and the lights of distant towns are dimmer.
+- Mistakes found and corrected: machine-found outlines of building sites and trains stood as houses in the middle of streets (Jabotinsky Street and over a hundred other places); the ground was up to several metres too high where houses stand; platforms reached into the tracks. `tests/accuracy.py` checks all of these.
+
 ## Known problems
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
-- Most Yarkon bridges are plain decks.
+- The road bridges over the Yarkon are plain decks.
 - Single hitches of up to 80 ms when flying very fast with the frame rate uncapped (99 % of the frames there stay under 23 ms). No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
-- Between stops a bus takes the shortest way, not always the real one. No station buildings of the railway yet; timetables are invented.
+- Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-Railway stations, the bridges over the Yarkon, the second sign of Ayalon Mall, the stone of the Gruner building's neighbours.
+The stone of the Gruner building's neighbours, Ahuzat Givatayim, railings of the road bridges over the Yarkon.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

@@ -35,3 +35,4 @@
 @media(max-width:480px){#ui button{padding:0 9px;font-size:13px;white-space:nowrap}}
 
 #cap h3{margin:0;font-size:22px;font-weight:400;text-align:left}#card .he{margin:0 0 2px;font-size:17px;text-align:left;color:#e6e2d8}#hits li[dir=rtl]{text-align:right}
+#plans{margin:12px 0 0!important}.tick{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer}.tick input{width:18px;height:18px;margin:0;accent-color:currentColor}
