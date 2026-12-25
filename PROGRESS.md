@@ -68,13 +68,20 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Herzliya Pituach: the Microsoft campus with its falling wall and eight planted terraces, the building at 14 Maskit Street where AppsFlyer sits with the white lattice bridge and the garden, and the O2 house beside it.
 - Mistakes found and corrected: the free height data still had the shape of old buildings in it, with dips and bumps of up to 8 m under the three sites in Herzliya; they are level now. Every sign had its own material, which made loading slower with each new building; they share a few now.
 
+## Milestone 10: bridges over the Yarkon, Ahuzat Givatayim, Herzliya marina (25 December 2026)
+- The Yarkon Bridge on Namir Road with its two blue steel arches; blue railings and tapered piers on Ibn Gabirol, grey railings on HaTa'arucha, the new walking and cycling deck beside the Green Line.
+- Ahuzat Givatayim: the two slabs with white bands, the screens of staggered balconies, the curved glass bay, the stone base with its entrance.
+- Colour of 125 Jabotinsky Street beside the Gruner building.
+- Herzliya marina: the stone mall with its painted roof, the Ritz-Carlton, the twin apartment tower with its gate, a level paved quay with a straight wall.
+
 ## Known problems
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
-- The road bridges over the Yarkon are plain decks.
+- Public build only: the free height data puts the banks of the Yarkon about 2 m too high, so six of the seven piers of the Ibn Gabirol bridge have no room and are left out (a fourth known failure of the accuracy test there).
+- The eastern carriageway of the Yarkon Bridge is about 3 m narrower than in reality; the Ayalon bridges are plain decks.
 - Single hitches of up to 80 ms when flying very fast with the frame rate uncapped (99 % of the frames there stay under 23 ms). No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
 - Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-The stone of the Gruner building's neighbours, Ahuzat Givatayim, railings of the road bridges over the Yarkon.
+The Ayalon bridges over the Yarkon, the Dan Accadia and the other hotels of Herzliya, the southern side of the marina, the houses around the three buildings in Herzliya Pituach.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

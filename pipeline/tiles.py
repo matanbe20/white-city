@@ -2,7 +2,7 @@
 import collections, concurrent.futures as cf, math, pickle, sys, time, mapbox_earcut as earcut
 import shapely.ops; from shapely import STRtree
 from scipy.spatial import cKDTree
-from osm import *; from muni_read import MUNI; import muni_read; from roads import num; from seaside import seaside
+from osm import *; from muni_read import MUNI; import muni_read; from roads import num; from seaside import seaside; import bridges
 TS, CELL, SEA = 512, 8, -.35
 NAMES = "road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper slabs".split(); CLS = {k: i for i, k in enumerate(NAMES)}
 _g = {}
@@ -185,9 +185,9 @@ def tile(key):
                 if l.length < .3: continue
                 mid = l.interpolate(.5, normalized=True)
                 other = [q for q in near("deck", mid.buffer(.6)) if q != k and shapely.buffer(S["street"][1][q], R[q]["w"] / 2 + .3).distance(mid) < .2 and abs(float(deckz(R[q])([mid.x], [mid.y])[0]) - float(zd([mid.x], [mid.y])[0])) < 1.5]
-                hi = 0 if other or own_rail else 1.05 if r["foot"] else .85; m.strip(l, "deck", lambda x, y: zd(x, y) - th, lambda x, y: zd(x, y) + hi)
+                hi = 0 if other or own_rail else .2 if r["id"] in bridges.OPEN else 1.05 if r["foot"] else .85; m.strip(l, "deck", lambda x, y: zd(x, y) - th, lambda x, y: zd(x, y) + hi)
                 if hi: m.strip(shapely.reverse(l), "deck", zd, lambda x, y: zd(x, y) + hi)
-        for p, d in zip(*along(r["xyz"], 24, 12, L.length - 5)) if L.length > 20 else []:
+        for p, d in zip(*along(r["xyz"], 24, 12, L.length - 5)) if L.length > 20 and r["id"] not in bridges.OPEN else []:
             if not own(*p): continue
             z1, z0 = float(zd([p[0]], [p[1]])[0]) - th, float(Z(p[0], p[1]))
             if z1 - z0 < 2.5: continue

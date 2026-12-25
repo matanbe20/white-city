@@ -20,7 +20,7 @@ TOWERS |= dict(gibor=(["1182741435"], []), ayalontower=(["1182746852"], []), leo
 # Bialik Street (src/bialik.js): round Rambam Square and Independence Square
 TOWERS |= dict(ordcinema=(["175068439"], ["g4402"]), synagogue=(["175068407"], ["h9889"]), beitezrach=(["334238942", "334238829"], ["h9877"]), ordeatower=(["503813559", "503813557"], ["w503813559"]), ochre=(["175068397"], ["g4492"]), koferhouse=(["1324350479"], ["g2338"]), hotelbialik=(["334244043"], ["w334244043"]), miriamtower=(["330286384", "539823807"], ["g2012", "w330286384"]), koferblock=(["236762674"], ["g2062"]))
 # Herzliya Pituach (src/herzliya.js)
-TOWERS |= dict(microsoft=(["850603618"], ["w850603618"]), fedco=(["1076716546", "1076716544"], ["w1076716546", "w1076716544"]), o2=(["840542532"], ["w840542532"]))
+TOWERS |= dict(microsoft=(["850603618"], ["w850603618"]), fedco=(["1076716546", "1076716544"], ["w1076716546", "w1076716544"]), o2=(["840542532"], ["w840542532"]), marina=(["12529439", "476062100", "976438367"], ["ms122112223_32376ISR", "ms122112223_209243ISR", "ms122112223_223545ISR", "ms122112223_246158ISR", "ms122112223_319243ISR", "ms122112223_325290ISR", "ms122112223_366010ISR", "ms122112223_398659ISR"]), ahuzat=(["1591400579", "1591400580", "1427652683"], ["w1250693014", "ms122112223_400732ISR"]))
 SPOTS = dict(tumarkin=1067614291, rabin=3176663724)   # monuments mapped as points
 LEVELS = dict(isrotel=(90843668, 3), opera=(87700339, 2))
 ALLEYS = (182735292, 37557857, 182735295, 157902459, 43513543, 182735296, 182735297, 312911734, 469428063, 619898535, 182735293)   # side streets of Carmel Market
@@ -53,6 +53,8 @@ if __name__ == "__main__":
         if any(q is None for q in g): print("not found", n, [k for k, q in zip(R, g) if q is None]); continue
         u = shapely.union_all(g); q = OT.query(u, predicate="intersects"); inside = q[shapely.area(shapely.intersection(O[q], u)) > (.8 if n == "stadium" else .5) * oa[q]]; out[n] = rec(max(polys(u), key=lambda p: p.area), sorted({int(i) for i in inside} | {by[k] for k in extra if k in by}), 0); out[n]["r"] = [ring(q) for q in g]
         if n == "bialikmall": out[n]["hide"] = [i for i in out[n]["hide"] if A[i]["id"] != "w340427651"]   # the Elram tower stands on the mall
+        if n == "marina":   # the paved quay between the mall and the basin
+            import sites; q = sites.quay(); out[n]["quay"] = [ring(q)]; print("quay", round(q.area), "holes", len(q.interiors))
         if n == "einav": out[n]["hide"] = []   # stands on the roof of the shopping centre
         if n == "cityhall": q = L.g[at[203810058]].bounds; out[n]["st"] = [round(q[0], 2), round(-q[3], 2), round(q[2], 2), round(-q[1], 2)]; out[n]["hide"] = [by[k] for k in extra if k in by] or out[n]["hide"]
         if n in LEVELS and LEVELS[n][0] in at: out[n]["lv"] = levels(L, L.g[at[LEVELS[n][0]]], LEVELS[n][1])
@@ -62,6 +64,7 @@ if __name__ == "__main__":
     if len(q) == 2: out["yarkon"] = dict(ring=[], x=290, z=-2500, g=0, h=0, hide=[], **q)
     v = {k: [[round(float(v), 2) for v in (x, -y, z)] for x, y, z in r["xyz"]] for r in R for k, i in (("ussishkin", 30780461), ("yehudit", 321303490)) if r["id"] == i}; print("bridges", list(v))
     if len(v) == 2: out["crossings"] = dict(ring=[], x=1300, z=-500, g=0, h=0, hide=[], **v)
+    import bridges; out["yarkonroads"] = dict(ring=[], x=1000, z=-2150, g=0, h=0, hide=[], **bridges.model(R, L, Z))
     import tayelet; q = tayelet.model(Z); out["tayelet"] = dict(ring=[], x=-750, z=100, g=0, h=0, hide=sorted({int(i) for a, b in tayelet.PERGOLA for i in shapely.STRtree(O).query(shapely.box(a - 6, b - 6, a + 6, b + 6), predicate="intersects") if O[i].area < 500} | {int(i) for d in tayelet.decks() for i in shapely.STRtree(O).query(d, predicate="intersects") if shapely.intersection(O[i], d).area > .35 * O[i].area}), **q)   # what is built in below a deck is no house on it
     # planned and being dug: the plot is mapped, the towers are drawn only on request (src/future.js). What a machine once saw there is gone
     if 157445606 in at: q = L.g[at[157445606]]; out["verticalcity"] = rec(q, [int(i) for i in shapely.STRtree(O).query(q.buffer(3), predicate="intersects") if A[i]["id"][:2] == "ms" and shapely.intersection(O[i], q).area > .4 * O[i].area], 0); out["verticalcity"]["r"] = [ring(q)]

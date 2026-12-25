@@ -15,3 +15,16 @@ def level(a, x0, y1, r=2):
         C = np.array([world(s, u, w) for u in (u0, u1) for w in (w0, w1)]); i0, i1 = int((C[:, 0].min() - x0) / r) - 8, int((C[:, 0].max() - x0) / r) + 9; j0, j1 = int((y1 - C[:, 1].max()) / r) - 8, int((y1 - C[:, 1].min()) / r) + 9
         X, Y = np.meshgrid(x0 + np.arange(i0, i1) * r, y1 - np.arange(j0, j1) * r); U, W = local(s, X, Y); d = np.hypot(np.maximum(np.maximum(u0 - U, U - u1), 0), np.maximum(np.maximum(w0 - W, W - w1), 0)); k = np.clip(1 - d / 7, 0, 1); k = k * k * (3 - 2 * k); t = np.interp((U, W)[axis], *zip(*H)); a[j0:j1, i0:i1] = a[j0:j1, i0:i1] * (1 - k) + t * k
     return a
+MALL, QUAY = (12529439, 476062100, 976438367), 1.9   # Herzliya marina (src/marina.js)
+def quay():
+    """the paved quay between the marina's mall and its basin, clear of the streets"""
+    from osm import layer
+    A, W = layer("area"), layer("line"); at = {int(k): i for i, k in enumerate(A.id)}; mall = shapely.union_all([A.g[at[k]] for k in MALL]); street = shapely.union_all([g.buffer(5.5) for g, t in zip(W.g, W.t) if t.get("highway") in ("residential", "tertiary", "service") and g.distance(mall) < 60])
+    q = A.g[at[100023218]].buffer(7).intersection(mall.buffer(48)).intersection(shapely.box(1950, 9290, 2160, 9600)).difference(shapely.union_all([A.g[at[277505336]], mall, street])).buffer(-1.2).buffer(1.2)
+    return max(getattr(q, "geoms", [q]), key=lambda p: p.area)
+def flatten(a, x0, y1, r=2):
+    """level ground under the quay; lower toward the water, where the wall stands"""
+    from osm import layer
+    q = quay(); A = layer("area"); w = A.g[list(A.id).index(277505336)]; b = q.bounds; i0, i1, j0, j1 = int((b[0] - x0) / r) - 4, int((b[2] - x0) / r) + 5, int((y1 - b[3]) / r) - 4, int((y1 - b[1]) / r) + 5
+    X, Y = np.meshgrid(x0 + np.arange(i0, i1) * r, y1 - np.arange(j0, j1) * r); P = shapely.points(X, Y); k = np.clip(1 - shapely.distance(P, q) / 5, 0, 1) * (shapely.distance(P, w) > 2.2); a[j0:j1, i0:i1] = a[j0:j1, i0:i1] * (1 - k) + QUAY * k
+    return a
