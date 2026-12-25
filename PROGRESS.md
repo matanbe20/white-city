@@ -62,6 +62,12 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Lit windows at night are rooms: walls, floor, lamp, curtains and furniture that shift as you move, rows of ceiling lights in offices, fewer of them on. Shop windows and the lights of distant towns are dimmer.
 - Mistakes found and corrected: machine-found outlines of building sites and trains stood as houses in the middle of streets (Jabotinsky Street and over a hundred other places); the ground was up to several metres too high where houses stand; platforms reached into the tracks. `tests/accuracy.py` checks all of these.
 
+## Milestone 9: Ordea Square, Kofer HaYishuv and Herzliya Pituach (25 December 2026)
+- Rambam Square ("Ordea") in Ramat Gan as rebuilt in 2022-23: lily pond with its deck chairs, the green mound with stairs, the lawn under old ficus trees, the white stage, Bialik in bronze, stone paving. Around it the old cinema, the Great Synagogue with its panels of letters, Beit HaEzrach, Ordea Tower and the ochre row of cafés.
+- Independence Square ("Kofer HaYishuv"): the round-cornered white house with its name on the wall, the hotel, the tower over the shops, the long block with its arcade, palms, flower beds, benches under giant sun hats, flags.
+- Herzliya Pituach: the Microsoft campus with its falling wall and eight planted terraces, the building at 14 Maskit Street where AppsFlyer sits with the white lattice bridge and the garden, and the O2 house beside it.
+- Mistakes found and corrected: the free height data still had the shape of old buildings in it, with dips and bumps of up to 8 m under the three sites in Herzliya; they are level now. Every sign had its own material, which made loading slower with each new building; they share a few now.
+
 ## Known problems
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
 - The road bridges over the Yarkon are plain decks.

@@ -14,9 +14,10 @@ def layer(kind):
     if kind == "area":   # what photographs show and the map leaves out or shows only for now: id -> tags to change ("" removes)
         for i, t in FIX.items():
             for k in np.nonzero(L.id == i)[0]: L.t[k] = {a: b for a, b in {**L.t[k], **t}.items() if b != ""}
+        import sites; E = sites.paved(); L.id = np.concatenate([L.id, -1 - np.arange(len(E))]); L.t += [{"paved": "square"} for _ in E]; L.g = np.concatenate([L.g, np.array(E, object)])   # forecourts the map does not show
     return L
 # Rabin Square: the pool of the city hall, a planted bed, and the building site of the light rail, drawn as the finished square
-FIX = {203810095: {"natural": "", "water": "", "leisure": "swimming_pool"}, 1012222893: {"natural": "", "water": "", "landuse": "flowerbed"}, 1011993415: {"landuse": "", "paved": "square"}, 1168120142: {"landuse": ""}, -9523249: {"highway": "", "paved": "square"},
+FIX = {203810095: {"natural": "", "water": "", "leisure": "swimming_pool"}, 1012222893: {"natural": "", "water": "", "landuse": "flowerbed"}, 1011993415: {"landuse": "", "paved": "square"}, 1168120142: {"landuse": ""}, -9523249: {"highway": "", "paved": "square"}, 56135949: {"paved": "square"}, 175068410: {"paved": "square"},
        503211675: {"amenity": "", "highway": "pedestrian"}}   # Century Fountain in Ramat Gan: jets out of a paved floor, no basin
 def polys(g):
     if g is None or g.is_empty: return []

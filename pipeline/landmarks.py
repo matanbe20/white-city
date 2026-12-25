@@ -17,6 +17,10 @@ TOWERS |= dict(lakehouse=(["1004176296", "1167851532", "15796095"], ["g6353"]), 
 # two shops asked for by name (src/shops.js)
 TOWERS |= dict(tuval20=(["194838555"], ["g494"]), yehudit19=(["157388106"], ["g551"]))
 TOWERS |= dict(gibor=(["1182741435"], []), ayalontower=(["1182746852"], []), leonardo=(["1587070015"], []), diamond=(["91065424"], []), shimshon=(["503467605"], []), maccabi=(["126469107"], []), noam=(["342512964"], []), crystal=(["1587568911"], []), onetower=(["1413824344"], []), timetower=(["506502615"], []), samsung=(["173056759"], []), shoham=(["1587568900"], []), avgad=(["91213742"], []), silver=(["183322045"], []), shap=(["1587816824"], []), insurance=(["173059129"], []), hugi=(["173059130"], []), gindi=(["173057897", "173057898"], []), twins=(["503370416", "166149796"], []), hakikar=(["173057353"], []), beyond=(["1250693015"], []), hitower=(["860931324"], []), shachar=(["367017464"], []), exchange=(["1512319050", "1512319051"], []), oz=(["91213741", "91213740"], []))
+# Bialik Street (src/bialik.js): round Rambam Square and Independence Square
+TOWERS |= dict(ordcinema=(["175068439"], ["g4402"]), synagogue=(["175068407"], ["h9889"]), beitezrach=(["334238942", "334238829"], ["h9877"]), ordeatower=(["503813559", "503813557"], ["w503813559"]), ochre=(["175068397"], ["g4492"]), koferhouse=(["1324350479"], ["g2338"]), hotelbialik=(["334244043"], ["w334244043"]), miriamtower=(["330286384", "539823807"], ["g2012", "w330286384"]), koferblock=(["236762674"], ["g2062"]))
+# Herzliya Pituach (src/herzliya.js)
+TOWERS |= dict(microsoft=(["850603618"], ["w850603618"]), fedco=(["1076716546", "1076716544"], ["w1076716546", "w1076716544"]), o2=(["840542532"], ["w840542532"]))
 SPOTS = dict(tumarkin=1067614291, rabin=3176663724)   # monuments mapped as points
 LEVELS = dict(isrotel=(90843668, 3), opera=(87700339, 2))
 ALLEYS = (182735292, 37557857, 182735295, 157902459, 43513543, 182735296, 182735297, 312911734, 469428063, 619898535, 182735293)   # side streets of Carmel Market
@@ -61,6 +65,7 @@ if __name__ == "__main__":
     import tayelet; q = tayelet.model(Z); out["tayelet"] = dict(ring=[], x=-750, z=100, g=0, h=0, hide=sorted({int(i) for a, b in tayelet.PERGOLA for i in shapely.STRtree(O).query(shapely.box(a - 6, b - 6, a + 6, b + 6), predicate="intersects") if O[i].area < 500} | {int(i) for d in tayelet.decks() for i in shapely.STRtree(O).query(d, predicate="intersects") if shapely.intersection(O[i], d).area > .35 * O[i].area}), **q)   # what is built in below a deck is no house on it
     # planned and being dug: the plot is mapped, the towers are drawn only on request (src/future.js). What a machine once saw there is gone
     if 157445606 in at: q = L.g[at[157445606]]; out["verticalcity"] = rec(q, [int(i) for i in shapely.STRtree(O).query(q.buffer(3), predicate="intersects") if A[i]["id"][:2] == "ms" and shapely.intersection(O[i], q).area > .4 * O[i].area], 0); out["verticalcity"]["r"] = [ring(q)]
+    import squares; out |= squares.model(Z)
     import fuel, stations; out["fuel"] = fuel.model(Z, O); out["stations"] = stations.model(Z, O)
     T = shapely.STRtree(O); W = layer("line"); l = next((W.g[i] for i in range(len(W.id)) if W.id[i] == 5013381), None); S = []
     for d in np.arange(6, l.length - 6, 2.7) if l is not None else []:
