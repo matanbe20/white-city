@@ -20,7 +20,7 @@ TOWERS |= dict(gibor=(["1182741435"], []), ayalontower=(["1182746852"], []), leo
 # Bialik Street (src/bialik.js): round Rambam Square and Independence Square
 TOWERS |= dict(ordcinema=(["175068439"], ["g4402"]), synagogue=(["175068407"], ["h9889"]), beitezrach=(["334238942", "334238829"], ["h9877"]), ordeatower=(["503813559", "503813557"], ["w503813559"]), ochre=(["175068397"], ["g4492"]), koferhouse=(["1324350479"], ["g2338"]), hotelbialik=(["334244043"], ["w334244043"]), miriamtower=(["330286384", "539823807"], ["g2012", "w330286384"]), koferblock=(["236762674"], ["g2062"]))
 # Herzliya Pituach (src/herzliya.js)
-TOWERS |= dict(microsoft=(["850603618"], ["w850603618"]), fedco=(["1076716546", "1076716544"], ["w1076716546", "w1076716544"]), o2=(["840542532"], ["w840542532"]), marina=(["12529439", "476062100", "976438367"], ["ms122112223_32376ISR", "ms122112223_209243ISR", "ms122112223_223545ISR", "ms122112223_246158ISR", "ms122112223_319243ISR", "ms122112223_325290ISR", "ms122112223_366010ISR", "ms122112223_398659ISR"]), ahuzat=(["1591400579", "1591400580", "1427652683"], ["w1250693014", "ms122112223_400732ISR"]))
+TOWERS |= dict(microsoft=(["850603618"], ["w850603618"]), fedco=(["1076716546", "1076716544"], ["w1076716546", "w1076716544"]), o2=(["840542532"], ["w840542532"]), marinahouses=(["98045877", "98045874", "98045876", "437567036", "98045878", "98045879", "437567037", "1022121382", "977388398"], []), accadia=(["976703515", "976703514", "976703516", "976703518", "976703519"], ["w976703521", "w976703524", "w976795958"]), marina=(["12529439", "476062100", "976438367"], ["ms122112223_32376ISR", "ms122112223_209243ISR", "ms122112223_223545ISR", "ms122112223_246158ISR", "ms122112223_319243ISR", "ms122112223_325290ISR", "ms122112223_366010ISR", "ms122112223_398659ISR"]), ahuzat=(["1591400579", "1591400580", "1427652683"], ["w1250693014", "ms122112223_400732ISR"]))
 SPOTS = dict(tumarkin=1067614291, rabin=3176663724)   # monuments mapped as points
 LEVELS = dict(isrotel=(90843668, 3), opera=(87700339, 2))
 ALLEYS = (182735292, 37557857, 182735295, 157902459, 43513543, 182735296, 182735297, 312911734, 469428063, 619898535, 182735293)   # side streets of Carmel Market
@@ -55,6 +55,10 @@ if __name__ == "__main__":
         if n == "bialikmall": out[n]["hide"] = [i for i in out[n]["hide"] if A[i]["id"] != "w340427651"]   # the Elram tower stands on the mall
         if n == "marina":   # the paved quay between the mall and the basin
             import sites; q = sites.quay(); out[n]["quay"] = [ring(q)]; print("quay", round(q.area), "holes", len(q.interiors))
+        if n == "marinahouses":
+            import sites; q, l = sites.edges(); out[n]["quay"] = [ring(p) for p in q]; out[n]["rail"] = [[[round(x, 2), round(-y, 2)] for x, y in np.asarray(k.simplify(.15).coords)[:, :2]] for k in l]
+        if n == "accadia":   # the low halls between the mapped houses, the pool
+            import sites; p, q = sites.deck(); low = shapely.make_valid(L.g[at[976703524]]).difference(shapely.union_all(g).buffer(.3)); out[n]["low"] = [ring(k) for k in polys(low) if k.area > 200]; out[n]["pool"] = ring(p); out[n]["deck"] = [ring(q), sites.DECK]
         if n == "einav": out[n]["hide"] = []   # stands on the roof of the shopping centre
         if n == "cityhall": q = L.g[at[203810058]].bounds; out[n]["st"] = [round(q[0], 2), round(-q[3], 2), round(q[2], 2), round(-q[1], 2)]; out[n]["hide"] = [by[k] for k in extra if k in by] or out[n]["hide"]
         if n in LEVELS and LEVELS[n][0] in at: out[n]["lv"] = levels(L, L.g[at[LEVELS[n][0]]], LEVELS[n][1])

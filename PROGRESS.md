@@ -74,6 +74,12 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Colour of 125 Jabotinsky Street beside the Gruner building.
 - Herzliya marina: the stone mall with its painted roof, the Ritz-Carlton, the twin apartment tower with its gate, a level paved quay with a straight wall.
 
+## Milestone 11: Dan Accadia, southern side of Herzliya marina, calm harbours
+- Round the inner basin: seven stone apartment houses, the hotel tower, the boatyard's shed (it stood there as a block of seven floors), straight quays with railings.
+- Dan Accadia in Herzliya: main house under its tiled roof, low red-roofed halls, garden wings, level pool terrace.
+- No surf and no turquoise shallows inside the marinas and the old port of Jaffa.
+- Checks: accuracy 0 failures (public build: the 4 known ones). Page tests passed except two: one car turned too sharply in one of the traffic views, and driving was not smooth (18 ms, 24 ms at the 95th percentile). Views took 8 to 19 ms (milestone 10: 3.5 to 8 ms). Another program was using about 10 of 16 processor threads during these runs, which may be the cause. TO DO: repeat traffic, drive and perf on a quiet machine. Memory growth 1.00.
+
 ## Known problems
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
 - Public build only: the free height data puts the banks of the Yarkon about 2 m too high, so six of the seven piers of the Ibn Gabirol bridge have no room and are left out (a fourth known failure of the accuracy test there).
@@ -82,6 +88,6 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-The Ayalon bridges over the Yarkon, the Dan Accadia and the other hotels of Herzliya, the southern side of the marina, the houses around the three buildings in Herzliya Pituach.
+The Ayalon bridges over the Yarkon, the other hotels of Herzliya, the houses around the three buildings in Herzliya Pituach.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

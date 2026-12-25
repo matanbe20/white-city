@@ -22,9 +22,24 @@ def quay():
     A, W = layer("area"), layer("line"); at = {int(k): i for i, k in enumerate(A.id)}; mall = shapely.union_all([A.g[at[k]] for k in MALL]); street = shapely.union_all([g.buffer(5.5) for g, t in zip(W.g, W.t) if t.get("highway") in ("residential", "tertiary", "service") and g.distance(mall) < 60])
     q = A.g[at[100023218]].buffer(7).intersection(mall.buffer(48)).intersection(shapely.box(1950, 9290, 2160, 9600)).difference(shapely.union_all([A.g[at[277505336]], mall, street])).buffer(-1.2).buffer(1.2)
     return max(getattr(q, "geoms", [q]), key=lambda p: p.area)
-def flatten(a, x0, y1, r=2):
-    """level ground under the quay; lower toward the water, where the wall stands"""
+HOUSES = (98045877, 98045874, 98045876, 437567036, 98045878, 98045879, 437567037)
+def edges():
+    """the rest of the marina's quays, round the houses south of the mall: strips of 4.5 m, and the lines of their railings, open where a pier begins"""
     from osm import layer
-    q = quay(); A = layer("area"); w = A.g[list(A.id).index(277505336)]; b = q.bounds; i0, i1, j0, j1 = int((b[0] - x0) / r) - 4, int((b[2] - x0) / r) + 5, int((y1 - b[3]) / r) - 4, int((y1 - b[1]) / r) + 5
-    X, Y = np.meshgrid(x0 + np.arange(i0, i1) * r, y1 - np.arange(j0, j1) * r); P = shapely.points(X, Y); k = np.clip(1 - shapely.distance(P, q) / 5, 0, 1) * (shapely.distance(P, w) > 2.2); a[j0:j1, i0:i1] = a[j0:j1, i0:i1] * (1 - k) + QUAY * k
+    A, W = layer("area"), layer("line"); at = {int(k): i for i, k in enumerate(A.id)}; w = A.g[at[277505336]]; near = shapely.union_all([A.g[at[k]] for k in HOUSES]).buffer(42); q = w.buffer(4.5).difference(w).intersection(near).difference(quay().buffer(.1)); q = [p for p in getattr(q, "geoms", [q]) if p.area > 100]
+    gate = shapely.union_all([g.buffer(2.2) for g, t in zip(W.g, W.t) if t.get("man_made") == "pier" and g.distance(w) < 5]); l = shapely.line_merge(w.boundary.intersection(shapely.union_all(q).buffer(.3)).difference(gate)); return q, [g for g in getattr(l, "geoms", [l]) if g.length > 3]
+DECK = 8.9   # terrace round the pool of the Dan Accadia (src/accadia.js)
+def deck():
+    """pool and terrace of the hotel"""
+    from osm import layer
+    A = layer("area"); p = max(getattr(A.g[list(A.id).index(120211786)], "geoms", [A.g[list(A.id).index(120211786)]]), key=lambda q: q.area); return p, p.buffer(8, join_style="mitre")
+def flatten(a, x0, y1, r=2):
+    """level ground under the hotel's pool terrace and the quay; lower toward the water, where the quay's wall stands"""
+    from osm import layer
+    A = layer("area"); w = A.g[list(A.id).index(277505336)]
+    for q, h in ((quay(), QUAY), *((p, QUAY) for p in edges()[0]), (deck()[1], DECK)): a = plane(a, x0, y1, r, q, h, w)
+    return a
+def plane(a, x0, y1, r, q, h, w):
+    b = q.bounds; i0, i1, j0, j1 = int((b[0] - x0) / r) - 4, int((b[2] - x0) / r) + 5, int((y1 - b[3]) / r) - 4, int((y1 - b[1]) / r) + 5
+    X, Y = np.meshgrid(x0 + np.arange(i0, i1) * r, y1 - np.arange(j0, j1) * r); P = shapely.points(X, Y); k = np.clip(1 - shapely.distance(P, q) / 5, 0, 1) * (shapely.distance(P, w) > 2.2); a[j0:j1, i0:i1] = a[j0:j1, i0:i1] * (1 - k) + h * k
     return a
