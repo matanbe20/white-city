@@ -107,4 +107,20 @@ if __name__ == "__main__":
         for i in np.nonzero(P.id == w)[0]: p = P.g[i]; out[n] = dict(ring=[], x=round(p.x, 2), z=round(-p.y, 2), g=round(float(Z([p.x], [p.y])[0]) + .13, 2), h=0, hide=[])
     k = next((i for i in range(len(P.t)) if P.t[i].get("wikidata") == "Q6596651"), None)
     if k is not None: p = P.g[k]; out["rising"] = dict(ring=[], x=round(p.x, 2), z=round(-p.y, 2), g=round(float(Z([p.x], [p.y])[0]) + .13, 2), h=15, hide=[])
+    import kerbs; K = np.concatenate([kerbs.paths(1.3), kerbs.curves()]); T = shapely.STRtree(K); poly = lambda q: shapely.make_valid(shapely.Polygon([(x, -z) for x, z in q])); cut = {}
+    def clear(n, q):   # no corner of a landmark stands in a lane either
+        p = poly(q); j = T.query(p, predicate="intersects"); r = shapely.union_all(K[j]) if len(j) else None; a = p.intersection(r).area if len(j) else 0
+        if a < .05 or a > .05 * p.area: return q
+        cut[n] = round(cut.get(n, 0) + a, 1); return ring(shapely.simplify(p.difference(r), .3))
+    for n, o in out.items():
+        if n == "cityhall" or not o.get("ring"): continue
+        o["ring"] = clear(n, o["ring"]); o.update(r=[clear(n, q) for q in o["r"]]) if "r" in o else None
+    if "cityhall" in out:   # Ben Gurion runs through under its deck: what stops a car there is the ground floor, the stairs, the pool and the columns, and those stand beside the lanes
+        o = out["cityhall"]; b = [(min(p[0] for p in q), min(p[1] for p in q), max(p[0] for p in q), max(p[1] for p in q)) for q in o["r"]]; X0, X1, z0, z1, dz = min(b[0][0], b[1][0]), max(b[0][2], b[1][2]), b[0][1], b[0][3], b[1][3]; box = lambda a, e, c, f: [[a, e], [a, f], [c, f], [c, e]]; o["col"] = []
+        for x in np.arange(X0 + 4, X1 - 2, 8.1):
+            for z in np.arange(z1 + 4, dz - 1, 8.4):
+                for m in (0, .8, -.8, 1.6, -1.6, 2.4, -2.4, 3.2, -3.2):
+                    if z1 + 2 < z + m < dz - .6 and not len(T.query(shapely.Point(x, -z - m).buffer(.6), predicate="intersects")): o["col"].append([round(float(x), 2), round(float(z + m), 2)]); break
+        o["wall"] = [box(X0 + 3, z0, X1 - 3, z1 + 1), box(*o["st"]), box(*b[2]), *[box(x - .42, z - .42, x + .42, z + .42) for x, z in o["col"]]]; print("city hall columns", len(o["col"]))
+    print("landmarks cut back to the lanes, m2", cut)
     OUT.mkdir(parents=True, exist_ok=True); (OUT / "landmarks.json").write_text(json.dumps(out, separators=(",", ":"))); print({n: (len(v["ring"]), v["g"], v["h"], v["hide"]) for n, v in out.items()})

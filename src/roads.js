@@ -20,7 +20,7 @@ function* build(t, height) {
 const clampR = v => v < .5 ? .5 : v > 1.6 ? 1.6 : v;
 export class Roads {
   constructor(app) { this.app = app; this.tiles = app.tiles; this.M = new Map(); this.obst = []; this.ox = 1e9; this.oz = 0; this.shape = new Map();
-    this.fixed = new Map(); for (const d of Object.values(app.landmarks?.D || {})) for (const R of d.r || (d.ring?.length ? [d.ring] : [])) for (let k = 0; k < R.length; k++) { const [a, b] = R[k], [c, e] = R[(k + 1) % R.length], n = Math.max(1, Math.ceil(Math.hypot(c - a, e - b) / 4)); let last = ''; for (let q = 0; q <= n; q++) { const w = Math.floor((a + (c - a) * q / n) / S) + ',' + Math.floor((b + (e - b) * q / n) / S); if (w !== last) (this.fixed.get(w) || this.fixed.set(w, []).get(w)).push([a, b, c, e]); last = w; } } } // the walls of the hand-made landmarks
+    this.fixed = new Map(); for (const d of Object.values(app.landmarks?.D || {})) for (const R of d.wall || d.r || (d.ring?.length ? [d.ring] : [])) for (let k = 0; k < R.length; k++) { const [a, b] = R[k], [c, e] = R[(k + 1) % R.length], n = Math.max(1, Math.ceil(Math.hypot(c - a, e - b) / 4)); let last = ''; for (let q = 0; q <= n; q++) { const w = Math.floor((a + (c - a) * q / n) / S) + ',' + Math.floor((b + (e - b) * q / n) / S); if (w !== last) (this.fixed.get(w) || this.fixed.set(w, []).get(w)).push([a, b, c, e]); last = w; } } } // the walls of the hand-made landmarks
   key(x, z) { return Math.floor(x / SZ) + '_' + Math.floor(-z / SZ); }
   /** prepares the tiles around x, z; ms: how long it may take now */
   ready(x, z, ms = 1.5, r = 150) {

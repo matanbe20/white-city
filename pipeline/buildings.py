@@ -413,7 +413,7 @@ def chunk(ks):
         except Exception as e: out.append((k, repr(e)))
     return out
 if __name__ == "__main__":
-    t0 = time.time(); m = json.loads((WORK / "dem.json").read_text()); dem = Dem(np.load(WORK / "dem.npy", mmap_mode="r"), m["x0"], m["y1"]); B = gather(dem); print("gathered", round(time.time() - t0, 1), flush=True); S = sea(); shapely.prepare(S)
+    t0 = time.time(); m = json.loads((WORK / "dem.json").read_text()); dem = Dem(np.load(WORK / "dem.npy", mmap_mode="r"), m["x0"], m["y1"]); B = gather(dem); import kerbs; B = kerbs.trim(B); print("gathered", round(time.time() - t0, 1), flush=True); S = sea(); shapely.prepare(S)
     dz = []
     for o in B:
         c = shapely.get_coordinates(shapely.segmentize(o["g"], 8)); z = dem(c[:, 0], c[:, 1]); o["gz"], lo = float(np.median(z)), float(z.min()); o["gz"] = o["gz"] if o["gz"] > -.3 else 1.5; o["mlo"] = o["lo"]; o["lo"] = lo

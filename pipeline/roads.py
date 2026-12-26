@@ -8,6 +8,9 @@ from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
 from osm import *
 CLASS = {"motorway": 6, "trunk": 5, "primary": 4, "secondary": 3, "tertiary": 2, "unclassified": 1, "residential": 1, "living_street": 1, "road": 1, "service": 0}
+def fits(n, w, p, one):
+    """no more lanes than have 2.3 m each"""
+    use = w - 2.05 * p; return min(n, max(1, int(use / 2.3 + .15))) if one else min(n, max(1, 2 * int(use / 4.6 + .15)))
 def num(v, d=0):
     try: return float(str(v).split(";")[0].split()[0])
     except (ValueError, IndexError, AttributeError): return d
@@ -72,6 +75,20 @@ def network():
         g = L.g[i]; b = t.get("bridge", "no") != "no"; lay = num(t.get("layer")); w, p = (width(t) if kind(t) >= 0 else (3.4 if rail else max(2.6, num(t.get("width"), 3)), 0))
         R.append(dict(id=int(L.id[i]), g=g, t=t, k=kind(t), rail=rail, foot=foot, br=b, lay=max(lay, 1) if b else lay, w=w, p=p))
     return R
+def curves(R, most=.7):
+    """The map draws bends as corners between straight pieces. Each corner no other street hangs on becomes an arc that leaves the mapped line by at most .7 m, at a right angle by 2.3 m: a car cannot turn tighter."""
+    import collections; C = [shapely.get_coordinates(r["g"])[:, :2] for r in R]; n = collections.Counter(p for c in C for p in map(tuple, c.round(2))); made = 0
+    for r, c in zip(R, C):
+        if len(c) < 3: continue
+        out = [c[0]]
+        for i in range(1, len(c) - 1):
+            a, p, b = c[i - 1], c[i], c[i + 1]; u, v = p - a, b - p; l, m = np.hypot(*u), np.hypot(*v)
+            if n[tuple(p.round(2))] > 1 or min(l, m) < .8: out.append(p); continue
+            u, v = u / l, v / m; w = math.atan2(abs(u[0] * v[1] - u[1] * v[0]), u @ v)
+            if not .06 < w < 2.3: out.append(p); continue
+            t = min(.46 * l, .46 * m, 2 * (most + 1.6 * min(max(w - .6, 0), 1)) / math.sin(w / 2), 14); k = max(2, int(math.ceil(w / .11))); k = min(k, max(2, int(2 * t / .8))); s = np.linspace(0, 1, k + 1)[:, None]; out += list((p - u * t) * (1 - s) ** 2 + 2 * p * s * (1 - s) + (p + v * t) * s ** 2); made += 1
+        out.append(c[-1]); r["g"] = shapely.linestrings(np.array(out))
+    print("bends made round", made)
 def fit_widths(R, B):
     """no kerb closer than 1.3 m to a wall: narrow streets of the old quarters get their real room"""
     T = shapely.STRtree(B)
@@ -80,7 +97,8 @@ def fit_widths(R, B):
         n = max(3, int(r["g"].length / 8)); q = shapely.line_interpolate_point(r["g"], (np.arange(n) + .5) / n, normalized=True); a, d = T.query_nearest(q, return_distance=True, all_matches=False)
         room = np.percentile(d, 12) if len(d) else 99
         if room < .8: room = np.percentile(d, 40)     # the line grazes a mapped building: take the typical room instead
-        h = min(r["w"] / 2, max(room - 1.3, 1.5))
+        h = min(r["w"] / 2, max(room - 1.3, 1.5)); lanes = int(num(r["t"].get("lanes")))
+        if lanes > 1 and h < lanes * 1.4: h = max(h, min(r["w"] / 2, lanes * 1.4, np.median(d) - .6))   # lanes the map counts are there: one house that stands forward does not take them away
         if h < r["w"] / 2 - .4 and r["p"]: r["p"] = 1 if h * 2 > 5.2 else 0
         r["w"] = round(2 * h, 2)
 def fit_kerbs(R):
@@ -93,6 +111,13 @@ def fit_kerbs(R):
         r = R[K[k]]; H.setdefault(K[k], ([], []))[sd].append(dd); nm = r["t"].get("name")
         if nm: pool.setdefault((nm, r["k"], r["t"].get("oneway"), r["t"].get("lanes")), ([], []))[sd].append(dd)
     n = own = 0; was = []
+    def parking():   # what is left between the parked cars must let a car through
+        c = 0
+        for r in R:
+            one = r["t"].get("oneway") in ("yes", "1", "-1") or r["t"].get("junction") == "roundabout"; p = r["p"]
+            while r["p"] and r["w"] - 2.05 * r["p"] < (2.45 if one else 3.6): r["p"] -= 1
+            c += r["p"] < p
+        print("streets with parking taken off one side or both, so that a car gets through", c)
     for x, r in enumerate(R):
         if r["k"] < 1 or r["br"] or num(r["t"].get("width")) > 2.4: continue
         h = H.get(x); mine = h and min(map(len, h)) >= 3
@@ -101,7 +126,7 @@ def fit_kerbs(R):
         l, q = (np.percentile(z, 20) - .5 for z in h); one = r["t"].get("oneway") in ("yes", "1", "-1") or r["t"].get("junction") == "roundabout"; lanes = int(num(r["t"].get("lanes"))) or (1 if one else 2) * (2 if r["k"] >= 3 else 1)
         w = max(2 * min(l, q) + .7 * abs(l - q), lanes * 2.85, 3.4 if one else 5.0)
         if w < r["w"] - .15: was.append(r["w"] - w); r["w"] = round(w, 2); free = w - lanes * 2.9; r["p"] = min(r["p"], 2 if free > 3.7 else 1 if free > 1.8 else 0); n += 1; own += bool(mine)
-    print("streets narrowed to their surveyed kerbs", n, "by their own lamps and trees", own, "by m", np.percentile(was, [10, 50, 90]).round(1) if was else "", flush=True)
+    print("streets narrowed to their surveyed kerbs", n, "by their own lamps and trees", own, "by m", np.percentile(was, [10, 50, 90]).round(1) if was else "", flush=True); parking()
 def heights(R, dem):
     """Least squares over the street graph: stay on the ground, bend gently, and keep clear where one way passes over another."""
     N, P, S, ways = {}, [], [], []
@@ -135,20 +160,75 @@ def heights(R, dem):
         x = shapely.intersection(seg[s], seg[o])
         if x.geom_type != "Point": continue
         f = [shapely.line_locate_point(seg[k], x, normalized=True) for k in (s, o)]; X[(s, o)] = (*S[s, :2], f[0], *S[o, :2], f[1], (6.9 if R[ro]["rail"] else 5.2 if R[rs]["foot"] else 6.0))
-    X = list(X.values()); act = set(); rhs = np.array(rhs, float); M = sp.csr_matrix((V, (I, J)), (q, n)); h = z
-    for it in range(12):
-        ex = [(i, *X[i]) for i in act]
+    X = list(X.values()); act = set(); ln = np.maximum(np.hypot(*(P[S[:, 0]] - P[S[:, 1]]).T), .5); rk = np.array([-9 if r["rail"] or r["foot"] else r["k"] for r in R])[S[:, 2]]; sb = br[S[:, 2]]; dz = np.abs(z[S[:, 0]] - z[S[:, 1]]) / ln
+    lim = np.where(rk < 0, 9., np.where(rk == 0, .13, .075)); lim = np.where(sb, lim, np.maximum(lim, dz + .02)); steep = np.zeros(len(S)); air = on & ~ground; low = np.zeros(n, bool)   # no steeper than a real ramp (natural hills aside); a bridge never dips below the ground
+    sbr = on; near = beside(R, P, S, seg, br); h = z; both = np.zeros(0)
+    for it in range(18):
+        if it == 0 or it == 2:   # first freely; then streets whose asphalt touches and that lie at about the same height are held together, so that no edge is left between them
+            if it: j, a, b, f = near; d = h[j] - h[a] * (1 - f) - h[b] * f; m = np.abs(d) < np.where(sbr[j] | sbr[a], 1.4, 2.2); j, a, b, f = j[m], a[m], b[m], f[m]; k = 2.5; o = q + np.arange(len(j)); I += [*o] * 3; J += [*j, *a, *b]; V += [*np.full(len(j), k), *(-k * (1 - f)), *(-k * f)]; rhs = [*rhs, *np.zeros(len(j))]; q += len(j); both = m; act = act
+            rhs = np.array(rhs, float); M = sp.csr_matrix((V, (I, J)), (q, n))
+        ex = [(i, *X[i]) for i in act]; e = np.flatnonzero(steep); f = np.flatnonzero(low); W1, W2 = 14. * np.clip(14 / ln[e], 1, 8), 3.; more = sp.csr_matrix((np.r_[W1, -W1, np.full(len(f), W2)], (np.r_[np.arange(len(e)), np.arange(len(e)), len(e) + np.arange(len(f))], np.r_[S[e, 1], S[e, 0], f])), (len(e) + len(f), n)); mr = np.r_[W1 * steep[e] * lim[e] * ln[e], W2 * (z[f] - .4)]
         if ex:
             r_, c_, v_, b_ = [], [], [], []
             for m, (i, a1, a2, f, b1, b2, g, need) in enumerate(ex): r_ += [m] * 4; c_ += [a1, a2, b1, b2]; v_ += [30 * (1 - f), 30 * f, -30 * (1 - g), -30 * g]; b_.append(30 * need)
             A = sp.vstack([M, sp.csr_matrix((v_, (r_, c_)), (len(ex), n))]).tocsr(); y = np.r_[rhs, b_]
         else: A, y = M, rhs
+        A = sp.vstack([A, more]).tocsr(); y = np.r_[y, mr]
         h = splu((A.T @ A + sp.eye(n) * 1e-7).tocsc()).solve(A.T @ y); new = {i for i, (a1, a2, f, b1, b2, g, need) in enumerate(X) if h[a1] * (1 - f) + h[a2] * f - h[b1] * (1 - g) - h[b2] * g < need - .05} - act
-        print("  heights", it, "crossings", len(X), "active", len(act), "new", len(new), flush=True)
-        if not new: break
+        g = (h[S[:, 1]] - h[S[:, 0]]) / ln; s1 = np.where(np.abs(g) > lim + (steep == 0) * .008, np.sign(g), 0.); l1 = air & (h < z - .4 - .2 * ~low)
+        if it > 8: s1, l1 = np.where(steep != 0, steep, s1), low | l1   # let go of none any more, so that it settles
+        fresh = int((s1 != steep).sum() + (l1 != low).sum()); steep, low = s1, l1
+        print("  heights", it, "crossings", len(X), "active", len(act), "new", len(new), "steep", int((steep != 0).sum()), "low", int(low.sum()), "changed", fresh, "steepest over", np.sort((np.abs(g) - lim)[sb])[-3:].round(2), flush=True)
+        if not new and it >= 2 and (fresh < 4 or it > 11): break
         act |= new
+    print("  points beside another street", len(both), "held at its height", int(both.sum()))
     for r, ids in zip(R, ways): r["xyz"] = np.column_stack([P[ids], h[ids]]) if len(ids) > 1 else np.zeros((0, 3))
     return R
+def beside(R, P, S, seg, br):
+    """points of streets, bridges too, whose asphalt reaches that of another street: point, the two ends of the other piece, how far along it"""
+    k = np.array([r["k"] for r in R]); w = np.array([r["w"] for r in R]); use = np.array([not r["foot"] and not (r["br"] and r["rail"]) for r in R]); on = np.flatnonzero(use[S[:, 2]]); T = shapely.STRtree(seg[on]); at = np.concatenate([S[on][:, [0, 2, 1]], S[on][:, [1, 2, 0]]]); a, b = T.query(shapely.points(P[at[:, 0]]), predicate="dwithin", distance=20); b = on[b]
+    j, r, o = at[a].T; m = (S[b, 2] != r) & (S[b, 0] != j) & (S[b, 1] != j); a, b, j, r, o = a[m], b[m], j[m], r[m], o[m]; A, B = P[S[b, 0]], P[S[b, 1]]; e = B - A; f = np.clip(((P[j] - A) * e).sum(1) / ((e * e).sum(1) + 1e-9), 0, 1); v = A + e * f[:, None] - P[j]; d = np.hypot(*v.T) + 1e-9; u = P[o] - P[j]; u /= np.hypot(*u.T)[:, None] + 1e-9
+    m = d < w[S[b, 2]] / 2 + w[r] / 2 * np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]) / d + 1; q = np.unique(np.column_stack([j, b])[m], axis=0, return_index=True)[1]; j, b, f = j[m][q], b[m][q], f[m][q]; return j, S[b, 0], S[b, 1], f
+def ramps(R, dem):
+    """service ways that hang in the air from end to end, between two bridges or decks of a car park, are bridges too"""
+    n = 0
+    for r in R:
+        if r["br"] or r["k"] != 0 or len(r["xyz"]) < 2: continue
+        if (r["xyz"][:, 2] - dem(r["xyz"][:, 0], r["xyz"][:, 1])).min() > 2.5: r["br"] = True; r["lay"] = 1.; n += 1
+    print("service ways in the air made bridges", n)
+def on_top(R):
+    """A street that reaches out over a lower one before its mapped bridge begins stands on that bridge from there on: otherwise its earth would lie on the lanes below."""
+    E = [i for i, r in enumerate(R) if not r["br"] and not r["foot"] and len(r["xyz"]) > 1]; G = np.array([shapely.linestrings(R[i]["xyz"][:, :2]) for i in E]); T = shapely.STRtree(G); out, n = [], 0; at = lambda c, g, p: np.interp(shapely.line_locate_point(g, p), np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))], c[:, 2])
+    big = max(r["w"] for r in R) / 2 + 3; own = dict(zip(E, range(len(E))))
+    for i, r in enumerate(R):
+        if i not in own or r["rail"] or r["k"] < 0: out.append(r); continue
+        g = G[own[i]]; c = r["xyz"]; l = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]; near = [j for j in T.query(g, predicate="dwithin", distance=big + r["w"] / 2) if j != own[i]]; s = np.arange(0, l[-1] + .5, 1.); s[-1] = min(s[-1], l[-1]); z = np.interp(s, l, c[:, 2]); near = [j for j in near if R[E[j]]["xyz"][:, 2].min() < z.max() - 2.5]
+        if not near or l[-1] < 1: out.append(r); continue
+        p = shapely.line_interpolate_point(g, s); up = np.zeros(len(s), bool)
+        P = shapely.get_coordinates(p); u = np.gradient(P, axis=0); u /= np.hypot(*u.T)[:, None] + 1e-9
+        for j in near:
+            o = R[E[j]]; f = shapely.line_locate_point(G[j], p); v = shapely.get_coordinates(shapely.line_interpolate_point(G[j], f)) - P; d = np.hypot(*v.T); side = np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]) / np.maximum(d, 1e-9)   # its end reaches as far as its line, its side half its width further
+            up |= (d < o["w"] / 2 + np.maximum(2.2, r["w"] / 2 * side - .8)) & (z - at(o["xyz"], G[j], p) > 2.5)
+        if not up.any(): out.append(r); continue
+        up = nd.binary_dilation(nd.binary_closing(np.pad(up, 6, "edge"), iterations=5), iterations=2)[6:-6]; e = np.flatnonzero(np.diff(up.astype(int))) + 1; cut = [0., *[float(s[k]) for k in e], float(l[-1])]; cut = [v for k, v in enumerate(cut) if k in (0, len(cut) - 1) or 2 < v < l[-1] - 2]; n += 1
+        for a, b in zip(cut, cut[1:]):
+            t = np.unique(np.r_[a, l[(l > a + .05) & (l < b - .05)], b]); q = np.column_stack([np.interp(t, l, c[:, k]) for k in range(3)]); u = bool(up[min(len(up) - 1, int((a + b) / 2))]); out.append({**r, "xyz": q, "g": shapely.linestrings(q[:, :2]), "br": u, "lay": 1. if u else r["lay"]})
+    print("streets that reach out over a lower one, put on a bridge there", n); R[:] = out
+def meet(R, dem):
+    """the ends of bridges take the height of the finished ground, over their last 14 m"""
+    n = lambda p: (round(float(p[0]), 2), round(float(p[1]), 2)); G = {}; was = []
+    for r in R:   # how far the finished ground lies off each street a few metres behind the bridge: at the very end it sags towards the lower level
+        if r["br"] or r["foot"] or len(r["xyz"]) < 2: continue
+        for c in (r["xyz"], r["xyz"][::-1]): l = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]; q = [np.interp(min(4.5, l[-1]), l, c[:, k]) for k in range(3)]; G[n(c[0])] = float(dem(q[0], q[1])) - q[2]
+    for r in R:
+        if not r["br"] or r["foot"] or len(r["xyz"]) < 2: continue
+        for e in (0, -1):
+            c = r["xyz"]
+            if n(c[e]) not in G: continue
+            d = G[n(c[e])]; was.append(abs(d))
+            if abs(d) > .6: continue
+            l = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]; s = np.unique(np.r_[l, np.arange(0, l[-1], 4)]) if l[-1] > 8 else l; c = np.column_stack([np.interp(s, l, c[:, k]) for k in range(3)]); f = np.clip(1 - (s if e == 0 else s[-1] - s) / min(14, l[-1] * .8), 0, 1); c[:, 2] += d * f * f * (3 - 2 * f); r["xyz"] = c
+    print("bridge ends", len(was), "off the ground before, percentiles", np.percentile(was, [50, 90, 99, 100]).round(2))
 def over_water(R):
     """The height model is flat along the Yarkon and leaves its bridges lying on the water. Lift them clear of it, with a ramp at both ends."""
     L = layer("line"); Y = shapely.union_all(L.geo(lambda t: t.get("waterway") == "river" and "ירקון" in t.get("name", ""))); n = 0
@@ -159,16 +239,30 @@ def over_water(R):
         if g.length < 40 or g.length > 260 or not g.intersects(Y): continue
         s0 = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]; s = np.unique(np.r_[np.arange(0, g.length, 4), s0]); q = np.column_stack([np.interp(s, s0, c[:, k]) for k in range(3)]); big = not r["foot"] and g.length > 80; ramp = min(40 if big else 16, g.length * .35); f = np.clip(np.minimum(s, g.length - s) / ramp, 0, 1); top = q[:, 2] + (np.maximum(q[:, 2], 3.9 if big else 2.7) - q[:, 2]) * f * f * (3 - 2 * f); n += top.max() > q[:, 2].max() + .2; q[:, 2] = top; r["xyz"] = q
     print("bridges lifted off the Yarkon", n)
+def even(g, on, n=14):
+    """smooths the ground under the streets where the pieces of different ones meet; a real step between two levels stays"""
+    r = np.flatnonzero(on); at = np.full(on.size, -1, "i4"); at[r] = np.arange(len(r)); W = on.shape[1]; N = [at[np.clip(r + o, 0, on.size - 1)] for o in (1, -1, W, -W)]; v = g.ravel()[r].astype("f8"); a = v.copy()
+    for _ in range(n):
+        s, t = v * 1.5, np.full(len(v), 1.5)
+        for q in N: d = v[q] - v; m = (q >= 0) & (np.abs(d) < .7); s += np.where(m, v[q], 0); t += m
+        v = s / t
+    print("  streets evened out, moved by m (50/99/max)", np.percentile(np.abs(v - a), [50, 99, 100]).round(2)); g = g.copy(); g.ravel()[r] = v; return g
 def fit_dem(R, dem):
     """raise or cut the ground so that it meets every street that does not run on a bridge; slopes run out over 16 m"""
-    H, W = dem.a.shape; q, v, hw = [], [], []
+    H, W = dem.a.shape; q, v, hw, inn = [], [], [], []
     for r in R:
         if r["br"] or r["foot"] or not len(r["xyz"]): continue
-        c = r["xyz"]; l = np.hypot(*np.diff(c[:, :2], axis=0).T); s = np.r_[0, np.cumsum(l)]; m = max(2, int(s[-1] / 1.5)); at = np.linspace(0, s[-1], m); x, y, z = (np.interp(at, s, c[:, k]) for k in range(3)); d = np.gradient(np.column_stack([x, y]), axis=0); d /= np.hypot(*d.T)[:, None] + 1e-9
-        for o in np.arange(-r["w"] / 2 - 1.5, r["w"] / 2 + 1.6, 1.4): q.append(np.column_stack([x - d[:, 1] * o, y + d[:, 0] * o])); v.append(z); hw.append(np.full(m, abs(o)))
-    q, v, hw = np.concatenate(q), np.concatenate(v), np.concatenate(hw); c, r = np.round((q[:, 0] - dem.x0) / 2).astype(int), np.round((dem.y1 - q[:, 1]) / 2).astype(int); ok = (c >= 0) & (c < W) & (r >= 0) & (r < H); k = (r * W + c)[ok]; w = 1 / (.4 + hw[ok]) ** 2; s, t = np.bincount(k, w * v[ok], H * W), np.bincount(k, w, H * W); on = (t > 0).reshape(H, W); D = np.where(on, (s / np.maximum(t, 1e-9)).reshape(H, W) - dem.a, 0).astype("f4")
-    dist, i = nd.distance_transform_edt(~on, return_indices=True); f = np.clip(1 - dist * 2 / 16, 0, 1); D = D[i[0], i[1]] * f * f * (3 - 2 * f); D = np.where(on, D, nd.gaussian_filter(D, 1.2)); print("  ground moved: 1/99 percentile", np.percentile(D[on], [1, 50, 99]).round(2)); return Dem((dem.a + D).astype("f4"), dem.x0, dem.y1)
+        c = r["xyz"]; l = np.hypot(*np.diff(c[:, :2], axis=0).T); s = np.r_[0, np.cumsum(l)]; m = max(2, int(s[-1] / 1.2) + 1); at = np.linspace(0, s[-1], m); x, y, z = (np.interp(at, s, c[:, k]) for k in range(3)); d = np.gradient(np.column_stack([x, y]), axis=0); d /= np.hypot(*d.T)[:, None] + 1e-9
+        for o in np.arange(-r["w"] / 2 - 1.5, r["w"] / 2 + 1.6, 1.2): q.append(np.column_stack([x - d[:, 1] * o, y + d[:, 0] * o])); v.append(z); hw.append(np.full(m, abs(o) + (6 if abs(o) > r["w"] / 2 + .3 else 0))); inn.append(np.full(m, abs(o) - r["w"] / 2))
+    q, v, hw, inn = np.concatenate(q), np.concatenate(v), np.concatenate(hw), np.concatenate(inn); c, r = np.round((q[:, 0] - dem.x0) / 2).astype(int), np.round((dem.y1 - q[:, 1]) / 2).astype(int); ok = (c >= 0) & (c < W) & (r >= 0) & (r < H); k = (r * W + c)[ok]; w = 1 / (.4 + hw[ok]) ** 2; o = np.lexsort((inn[ok], k)); first = np.r_[True, np.diff(k[o]) > 0]; best = np.zeros(H * W, "f4"); best[k[o][first]] = v[ok][o][first]; w = np.where(np.abs(v[ok] - best[k]) < 1, w, 0)   # where two streets lie at different levels the one the point lies deeper in counts, not the mean of both
+    s, t = np.bincount(k, w * v[ok], H * W), np.bincount(k, w, H * W); on = (t > 0).reshape(H, W); g = np.where(on, (s / np.maximum(t, 1e-9)).reshape(H, W), 0).astype("f4"); g = even(g, on); D = np.where(on, g - dem.a, 0).astype("f4")
+    dist, i = nd.distance_transform_edt(~on, return_indices=True); f = np.clip(1 - dist * 2 / 16, 0, 1); D = D[i[0], i[1]] * f * f * (3 - 2 * f); D = np.where(on, D, nd.gaussian_filter(D, 1.2)); print("  ground moved: 1/99 percentile", np.percentile(D[on], [1, 50, 99]).round(2)); a = (dem.a + D).astype("f4"); n = 0
+    for r in R:   # no earth on a bridge: the ground stays under its deck
+        if not r["br"] or r["foot"] or len(r["xyz"]) < 2: continue
+        c = r["xyz"]; l = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]; at = np.linspace(0, l[-1], max(2, int(l[-1] / 1.2) + 1)); x, y, z = (np.interp(at, l, c[:, k]) for k in range(3)); d = np.gradient(np.column_stack([x, y]), axis=0); d /= np.hypot(*d.T)[:, None] + 1e-9
+        for o in np.arange(-r["w"] / 2 - 2, r["w"] / 2 + 2.1, 1.2): i = np.clip(np.round((dem.y1 - y - d[:, 0] * o) / 2).astype(int), 0, H - 1); j = np.clip(np.round((x - d[:, 1] * o - dem.x0) / 2).astype(int), 0, W - 1); m = ~on[i, j] & (a[i, j] > z - .3); n += int(m.sum()); np.minimum.at(a, (i[m], j[m]), (z[m] - .3).astype("f4"))
+    print("  earth taken off bridges at", n, "points"); return Dem(a, dem.x0, dem.y1)
 if __name__ == "__main__":
-    t0 = time.time(); R = network(); print("ways", len(R), "bridges", sum(r["br"] for r in R), round(time.time() - t0, 1), flush=True); a = layer("area"); fit_widths(R, a.geo(lambda t: t.get("building", "no") not in ("no", "roof", "demolished"))); fit_kerbs(R)
-    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); over_water(R); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem)
+    t0 = time.time(); R = network(); print("ways", len(R), "bridges", sum(r["br"] for r in R), round(time.time() - t0, 1), flush=True); a = layer("area"); fit_widths(R, a.geo(lambda t: t.get("building", "no") not in ("no", "roof", "demolished"))); fit_kerbs(R); curves(R)
+    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); over_water(R); ramps(R, dem); on_top(R); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem); meet(R, d2)
     np.save(WORK / "dem.npy", d2.a); (WORK / "dem.json").write_text(json.dumps(dict(x0=int(d2.x0), y1=int(d2.y1), res=2))); pickle.dump(R, open(WORK / "roads.pkl", "wb"), 5); print("done", round(time.time() - t0, 1))

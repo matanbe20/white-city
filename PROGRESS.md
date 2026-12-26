@@ -86,7 +86,22 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Fixed: buses jumped sideways by up to 1.75 m, at 29 places along 415 stops, where a stop is close to a junction or two stops share a street. The traffic test now drives past every loaded stop.
 - Checks: accuracy 0 failures (public build: the 4 known ones), page tests 0 failures, views 5.4 to 10.9 ms at 1440p on an RTX 5080, first picture 7.5 s, worst hitch 40 to 56 ms, memory growth 1.00. The two turning cars stuck in each other (Givatayim, once in milestone 11) were not seen again; cause unknown.
 
+## Milestone 13: smooth, clear streets
+- Traffic lights: one pole per stop line on the pavement to the right. Before, 2,937 of 6,476 poles stood in a carriageway, because the map marks the light on the middle of the street.
+- Every lane and every turn at a junction (about 99,000) is kept free of lamps, trees, benches, parked cars and houses. The turning paths are part of the asphalt, so kerbs round properly. Parked cars keep 12 m away from junctions.
+- Bends are arcs instead of corners (at most 0.7 m off the mapped line, 2.3 m at right angles). Where a street gains a lane, the kerb widens over 15 m.
+- Lanes have at least 2.3 m, streets room for a car beside the parked ones: 446 streets lost parking on one side or both. Houses stand at least 1.4 m from the middle of a lane.
+- Landmarks too: the Dan hotel's corner stood in Frishman. Ben Gurion runs through under the deck of the city hall, which used to stop a car like a wall; 25 of its 60 columns stood in a lane and were moved.
+- Traffic: cars look past short pieces of street, and two lanes of one street that merge take turns. That was the cause of the pairs of cars stuck in each other (seen since milestone 11).
+- Trees planted by rule get their own dice per street: before, any change to the roads moved them all over the city.
+- Heights: no bridge steeper than a real ramp, none dips below the ground; streets that touch share a height; the ground follows the street a point lies in; streets beside the water no longer slope sideways into it; stairs, footbridges and planks end at the kerb; tram rails lie flush where a street crosses them.
+- New tests: `tests/streets.py` (drawn surface, wheel tracks and obstacles along 6,508 km of lanes), `tests/roads.mjs` (autopilot with the real car physics).
+- Street test, both builds: 0 failures. No pole, lamp, tree, bench or parked car in a lane; 2 houses (1,438 before). Steps over 12 cm: 266 m (2,575 m before). Slopes over 18 %: 206 m (1,260 m). A wheel on a kerb in mid-lane: 399 m (4,915 m).
+- Autopilot, 136 places in four runs: 203 drives, 84.5 km, 2 stuck, 7 touches, 6 jolts. Before: 34 drives, 11 km, 15 stuck, 18 touches, 7 jolts. The test asks for less (one touch and one jolt in 20 km, nobody stuck), so three of the four runs still report a failure. Public build, first run: 48 drives, 0 failures.
+- Other checks: accuracy 0 failures (public build: the 4 known ones), page tests 0 failures. Views 3.8 to 8.8 ms at 1440p on an RTX 5080, first picture 6.8 s, worst hitch 36 to 55 ms, memory growth 1.00.
+
 ## Known problems
+- Driving: two alleys in Kerem HaTeimanim where a car gets stuck; a step of up to 13 cm under one wheel on Abba Hillel at (2822, -759), where the two carriageways lie 1.2 m apart in height, and at a few motorway ramps.
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
 - Public build only: the free height data puts the banks of the Yarkon about 2 m too high, so six of the seven piers of the Ibn Gabirol bridge have no room and are left out (a fourth known failure of the accuracy test there).
 - The eastern carriageway of the Yarkon Bridge is about 3 m narrower than in reality; the Ayalon bridges are plain decks.
@@ -94,6 +109,6 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-Asked for by the user: smooth roads that a car can drive safely everywhere, no traffic light poles in the carriageway. Then: the Ayalon bridges over the Yarkon, the houses around the three buildings in Herzliya Pituach.
+The Ayalon bridges over the Yarkon, the houses around the three buildings in Herzliya Pituach.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.
