@@ -100,15 +100,33 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Autopilot, 136 places in four runs: 203 drives, 84.5 km, 2 stuck, 7 touches, 6 jolts. Before: 34 drives, 11 km, 15 stuck, 18 touches, 7 jolts. The test asks for less (one touch and one jolt in 20 km, nobody stuck), so three of the four runs still report a failure. Public build, first run: 48 drives, 0 failures.
 - Other checks: accuracy 0 failures (public build: the 4 known ones), page tests 0 failures. Views 3.8 to 8.8 ms at 1440p on an RTX 5080, first picture 6.8 s, worst hitch 36 to 55 ms, memory growth 1.00.
 
+## Milestone 14: the Ayalon over the Yarkon, overhead wires, coastal scrub
+- The Ayalon crosses the river and Rokach on precast girders, crossheads and square columns, and lies on earth between walls of dark stone in between, instead of 530 m of plain slab on posts. The railway lies level with the motorway on one bed of ballast (it had a hump of up to 2.9 m of its own). Glass noise wall on the western edge.
+- The timber footbridge of Rosh Tzipor is back at the river: it climbed to 20 m and ended in the air.
+- All 22 km of footbridges have open railings, in timber where the map says wood, instead of solid concrete sides.
+- Overhead line over every track the map marks as wired: lattice portals over three tracks or more, masts beside two, round poles for the tram. The pantographs of trains and trams reach the wire. Cars can hit the masts.
+- The tram runs between pavers, not on ballast and sleepers.
+- The Red Line tram redrawn after photographs: five sections instead of four, doors only in the second and fourth, ribbed bellows, slatted roof, one red pantograph in the middle.
+- The underside of every bridge in the city is concrete in shade; it was pure black.
+- Coastal scrub (6.4 km2 mapped, ignored until now) is dark green bushes with sandy lanes; it was nearly bare sand.
+- Herzliya's high-tech district: most houses are glass offices, as on the photographs; they had the look of the 1960s.
+- Water in the harbours of Jaffa, Gordon and Herzliya is dark green and still, as on satellite pictures; it was as blue as the open sea.
+- Fixed: the upright posts of every bridge railing were missing (a helper drew vertical bars without width).
+- Fixed: trains jumped 7 m up and down near (982, 3073), where one line crosses over another; tracks are now joined at their ends only.
+- The street test now covers the masts, the accuracy test the height and position of the wires.
+- Checks: street test 0 failures, accuracy 0 failures, page tests 0 failures. Public build: street test 0 failures, accuracy the 4 known ones. Views 3.6 to 7.9 ms at 1440p on an RTX 5080 (far above a mid-range card), first picture 6.9 s and 108 MB, worst hitch 42 to 50 ms, memory growth 1.00.
+- Autopilot, half of the usual places: 104 drives, 42.7 km, 1 stuck, 3 touches, 2 jolts; both runs still report a failure.
+
 ## Known problems
+- Positions of the masts along railway and tram are not mapped: they follow the usual spacing (48 m, less in bends). Which house in Herzliya's high-tech district is glass and which is stone is a guess, except the three modelled ones.
 - Driving: two alleys in Kerem HaTeimanim where a car gets stuck; a step of up to 13 cm under one wheel on Abba Hillel at (2822, -759), where the two carriageways lie 1.2 m apart in height, and at a few motorway ramps.
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
 - Public build only: the free height data puts the banks of the Yarkon about 2 m too high, so six of the seven piers of the Ibn Gabirol bridge have no room and are left out (a fourth known failure of the accuracy test there).
-- The eastern carriageway of the Yarkon Bridge is about 3 m narrower than in reality; the Ayalon bridges are plain decks.
+- The eastern carriageway of the Yarkon Bridge is about 3 m narrower than in reality.
 - Single hitches of up to 80 ms when flying very fast with the frame rate uncapped (99 % of the frames there stay under 23 ms). No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
 - Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-The Ayalon bridges over the Yarkon, the houses around the three buildings in Herzliya Pituach.
+The HaTa'arucha bridge up close, the Toyota Tower in the public build, walkers brushing walls.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

@@ -249,7 +249,7 @@ if __name__ == "__main__":
     ids = {L.id[k]: L.t[k] for k in L.sel(lambda t: t.get("railway") in ("rail", "light_rail"))}; way = []   # what trains and trams run on: through tracks only
     for tram in (0, 1):
         Q = [r for r in S["R"] if r["rail"] and r["tram"] == bool(tram) and not ids.get(r["id"], {}).get("service") and ids.get(r["id"], {}).get("usage") not in ("branch", "industrial")]; zz = {key(q): float(q[2]) for r in Q for q in r["xyz"]}; zz.update({key(q): float(q[2]) for r in Q if r["br"] for q in r["xyz"]}); up = {key(q): bool(r["br"]) for r in Q for q in r["xyz"]}
-        for g in lines(shapely.line_merge(shapely.union_all([shapely.linestrings(r["xyz"][:, :2]) for r in Q]))):
+        for g in lines(shapely.line_merge(shapely.multilinestrings([shapely.linestrings(r["xyz"][:, :2]) for r in Q]))):   # joined at their ends only: a union would also cut them where one crosses over another
             if g.length < (900 if tram else 1500): continue
             c = shapely.get_coordinates(g); z = np.array([zz.get(key(q), np.nan) for q in c]); z = np.where(np.isfinite(z), z, Z(c[:, 0], c[:, 1])); way.append(dict(t=tram, p=[[round(float(x), 1), round(-float(y), 1), round(float(h) + (.2 if up.get(key((x, y))) else .3), 2)] for (x, y), h in zip(c, z)]))
     (OUT / "rails.json").write_text(json.dumps(way, separators=(",", ":"))); print("tracks for trains", sum(not w["t"] for w in way), "trams", sum(w["t"] for w in way))

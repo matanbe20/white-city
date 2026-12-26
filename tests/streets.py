@@ -1,6 +1,6 @@
 """Can a car drive on every street? The surface that is really drawn (triangles of the tiles) and everything solid, along the middle of every lane
 of the city: uv run python tests/streets.py [show]. TLV_OPEN=1 for the public build."""
-import sys, json, concurrent.futures as cf, numpy as np, shapely
+import math, sys, json, concurrent.futures as cf, numpy as np, shapely
 from pathlib import Path; sys.path.insert(0, str(Path(__file__).parent.parent / "pipeline"))
 from osm import *; from shapely import STRtree; import tiles; from tiles import TS; from traffic import offs, box_of
 def streets(): return [g for f in sorted((WORK / "traffic").glob("*.json")) for g in json.loads(f.read_text(encoding="utf8"))["graph"]]
@@ -61,6 +61,7 @@ def solid(G):
     near = lambda g, d: np.unique(T.query(g, predicate="dwithin", distance=d)[0]); F = sorted((WORK / "tiles").glob("*.npz"))
     for n, r in (("lamps", .13), ("trees", .2), ("bench", .5)): p = np.concatenate([q[:, :2] for f in F if len(q := np.load(f)[n])]); out[n] = p[near(shapely.points(p), .92 + r)]
     p = np.load(WORK / "poles.npy")[:, :2]; out["signal poles"] = p[near(shapely.points(p), 1.03)]; C = np.concatenate([np.load(f)["cars"] for f in sorted((WORK / "traffic").glob("*.npz"))]); C = C[:, [0, 1, 2, 3, 4]]; out["parked cars"] = C[near(box_of(C), 1.1), :2]
+    p = np.array([q for a in json.loads((__import__("config").OUT / "wires.json").read_text(encoding="utf8"))["posts"] for q in ([(a[1], -a[2], a[3])] + ([(a[1] - math.sin(a[5]) * a[6], -a[2] + math.cos(a[5]) * a[6], a[7])] if a[0] == 3 else []))]); k = near(shapely.points(p[:, :2]), 1.05); up = p[k, 2] - tiles.Z(*p[k, :2].T); print("masts on a railway bridge above a lane, metres above the street", np.sort(up).round(1)); out["masts of the overhead line"] = p[k[up < 4], :2]
     B = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); k = near(B, 1.0); out["buildings"] = shapely.get_coordinates(shapely.centroid(B[k])) if len(k) else np.zeros((0, 2))
     D = json.loads((__import__("config").OUT / "landmarks.json").read_text(encoding="utf8")); W = np.array([shapely.linearrings([(x, -z) for x, z in q]) for d in D.values() for q in (d.get("wall") or d.get("r") or ([d["ring"]] if d.get("ring") else []))], object); k = near(W, .95); out["landmarks"] = shapely.get_coordinates(shapely.centroid(W[k])) if len(k) else np.zeros((0, 2)); return out
 if __name__ == "__main__":

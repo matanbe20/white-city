@@ -2,7 +2,7 @@
 import json, sys, numpy as np, rasterio.features, shapely
 from PIL import Image
 from rasterio.transform import from_origin
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, label
 from tiles import Z; from config import *
 def platforms():
     """a light every 11 m along the middle of the railway platforms"""
@@ -24,8 +24,8 @@ def main(what):
         from scipy.ndimage import distance_transform_edt as edt
         R = 8; L = layer("line"); A2 = layer("area"); st = [shapely.buffer(L.g[k], 6) for k in L.sel(lambda t: t.get("man_made") in ("breakwater", "groyne"))] + list(A2.geo(lambda t: t.get("man_made") in ("breakwater", "groyne"))); wet = rasterio.features.rasterize([(sea(), 1)], (HH // R, WW // R), transform=from_origin(x0, y1, R, R), dtype="u1") == 1
         rock = rasterio.features.rasterize([(g, 1) for g in st], (HH // R, WW // R), transform=from_origin(x0, y1, R, R), dtype="u1") == 1; d = edt(wet) * R; d = np.maximum(d, np.where(edt(~rock) * R < 60, np.minimum(d, 400), 0)); 
-        from osm import layer; hb = [g for i, g, t in zip(*(getattr(layer("area"), k) for k in ("id", "g", "t"))) if t.get("leisure") == "marina" and g.area > 3000] + [g.buffer(110) for g, t in zip(layer("point").g, layer("point").t) if t.get("man_made") == "harbour" and "יפו" in t.get("name", "")]; calm = rasterio.features.rasterize([(g, 1) for g in hb], (HH // R, WW // R), transform=from_origin(x0, y1, R, R), dtype="u1") == 1; d = np.where(calm & wet, np.maximum(d, 230), d); print("calm harbours", len(hb), "m2", [round(g.area) for g in hb])   # no surf and no shallows inside harbours
-        Image.fromarray((np.sqrt(np.clip(d / 4000, 0, 1)) * 255).round().astype("u1")).save(OUT / "shore.png", optimize=True); print("shore", d.max())
+        from osm import layer; hb = [g for i, g, t in zip(*(getattr(layer("area"), k) for k in ("id", "g", "t"))) if t.get("leisure") == "marina" and g.area > 3000] + [g.buffer(190) for g, t in zip(layer("point").g, layer("point").t) if t.get("man_made") == "harbour" and "יפו" in t.get("name", "")]; calm = rasterio.features.rasterize([(g, 1) for g in hb], (HH // R, WW // R), transform=from_origin(x0, y1, R, R), dtype="u1") == 1; lb, n = label(calm & wet & ~rock); cx = [(int((y1 - q.y) / R), int((q.x - x0) / R)) for q in map(shapely.centroid, hb)]; keep = {k for r_, c_ in cx for w in [lb[max(r_ - 4, 0):r_ + 5, max(c_ - 4, 0):c_ + 5]] for k in np.unique(w[w > 0])[:1]} | {k for g in hb[:-1] for k in np.unique(lb[rasterio.features.rasterize([(g, 1)], lb.shape, transform=from_origin(x0, y1, R, R), dtype="u1") == 1]) if k}; calm &= np.isin(lb, list(keep - {0})); d = np.where(calm & wet, np.maximum(d, 230), d); print("calm harbours", len(hb), "m2", [round(g.area) for g in hb])   # no surf and no shallows inside harbours
+        c = gaussian_filter((calm & wet).astype("f4"), 1.2); c = np.clip(c * 2 - .3, 0, 1); q = (np.sqrt(np.clip(d / 4000, 0, 1)) * 255).round().astype("u1"); Image.fromarray(np.dstack([q, (c * 255).round().astype("u1"), 0 * q])).save(OUT / "shore.png", optimize=True)   # red: distance, green: still water of a harbour; print("shore", d.max())
     if "coast" in what:
         nl = json.loads((RAW / "ne_10m_land.geojson").read_text(encoding="utf8")); g = shapely.intersection(shapely.make_valid(shapely.from_geojson([json.dumps(f["geometry"]) for f in nl["features"]])), shapely.box(33.6, 31, 36, 33.2)); g = shapely.transform(shapely.segmentize(g[~shapely.is_empty(g)], .05), lambda c: np.column_stack(to_m.transform(c[:, 0], c[:, 1])) - (OX, OY)); Image.fromarray(rasterio.features.rasterize(((q, 255) for q in g), (512, 512), transform=from_origin(-64000, 64000, 250, 250), dtype="u1")).save(OUT / "coast.png"); print("coast")
 if __name__ == "__main__": main(sys.argv[1:] or ["svf", "mirror", "lamp", "shore", "coast"])

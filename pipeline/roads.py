@@ -214,6 +214,19 @@ def on_top(R):
         for a, b in zip(cut, cut[1:]):
             t = np.unique(np.r_[a, l[(l > a + .05) & (l < b - .05)], b]); q = np.column_stack([np.interp(t, l, c[:, k]) for k in range(3)]); u = bool(up[min(len(up) - 1, int((a + b) / 2))]); out.append({**r, "xyz": q, "g": shapely.linestrings(q[:, :2]), "br": u, "lay": 1. if u else r["lay"]})
     print("streets that reach out over a lower one, put on a bridge there", n); R[:] = out
+LOW = {31991787: 4.6, 31991861: 4.6, 33622374: 4.6}   # the timber footbridge of Rosh Tzipor: mapped a layer above the Ayalon, it runs beside and below it
+def level(R):
+    """The railway over the Yarkon lies at the height of the motorway beside it: the height solver knows its layer, not that, and gave it a hump of its own."""
+    road = [r for r in R if r["id"] == 295569086]; n = []
+    if road:
+        c = road[0]["xyz"]; g = shapely.LineString(c[:, :2]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]
+        for r in R:
+            q = r["xyz"]
+            if not (r["rail"] and r["br"] and len(q) > 1 and shapely.LineString(q[:, :2]).length > 300 and max(g.distance(shapely.Point(p)) for p in q[:, :2]) < 60): continue
+            l0 = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]; l = np.unique(np.r_[np.arange(0, l0[-1], 6), l0]); q = np.column_stack([np.interp(l, l0, q[:, k]) for k in range(3)]); z = np.interp([g.project(shapely.Point(p)) for p in q[:, :2]], s, c[:, 2]); f = np.clip(np.minimum(l, l[-1] - l) / 60, 0, 1); f = f * f * (3 - 2 * f); n.append(float(np.abs(z - q[:, 2]).max())); q[:, 2] += (z - q[:, 2]) * f; r["xyz"] = q
+    for r in R:
+        if r["id"] in LOW and len(r["xyz"]): r["xyz"][:, 2] = LOW[r["id"]]
+    print("railway decks brought level with the motorway, by up to m", np.round(n, 1))
 def meet(R, dem):
     """the ends of bridges take the height of the finished ground, over their last 14 m"""
     n = lambda p: (round(float(p[0]), 2), round(float(p[1]), 2)); G = {}; was = []
@@ -264,5 +277,5 @@ def fit_dem(R, dem):
     print("  earth taken off bridges at", n, "points"); return Dem(a, dem.x0, dem.y1)
 if __name__ == "__main__":
     t0 = time.time(); R = network(); print("ways", len(R), "bridges", sum(r["br"] for r in R), round(time.time() - t0, 1), flush=True); a = layer("area"); fit_widths(R, a.geo(lambda t: t.get("building", "no") not in ("no", "roof", "demolished"))); fit_kerbs(R); curves(R)
-    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); over_water(R); ramps(R, dem); on_top(R); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem); meet(R, d2)
+    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); over_water(R); ramps(R, dem); on_top(R); level(R); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem); meet(R, d2)
     np.save(WORK / "dem.npy", d2.a); (WORK / "dem.json").write_text(json.dumps(dict(x0=int(d2.x0), y1=int(d2.y1), res=2))); pickle.dump(R, open(WORK / "roads.pkl", "wb"), 5); print("done", round(time.time() - t0, 1))

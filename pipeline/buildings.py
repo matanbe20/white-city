@@ -19,7 +19,7 @@ def style(o):
     if q in ("tzedek", "kerem") and old and f <= (3 if q == "tzedek" else 2) and u != 4: return "eclectic"
     if u == 4 and f <= 4: return "industrial"
     if h > 45: return "glass" if u in (2, 3) else "restower"
-    if u in (2, 3) and f >= 4: return "glass" if y >= 1990 else "concrete"
+    if u in (2, 3) and f >= 4: return "glass" if y >= 1996 or y >= 1990 and not o["est"] & 1 else "concrete"
     if y < 1928: return "eclectic"
     if y < 1949: return "bauhaus" if f <= 6 else "slab"
     if y < 1990: return "block" if f <= 5 else "slab"
@@ -171,11 +171,13 @@ def gather(dem):
     quarters(B)
     lz = shapely.STRtree(lu := a.g[(lk := a.sel(lambda t: t.get("landuse") in ("industrial", "commercial", "retail")))]); lt = [a.t[k]["landuse"] for k in lk]; z = {}
     for x, y in zip(*lz.query(P, predicate="within")): z[x] = lt[y]
+    park = {x for x, y in zip(*lz.query(P, predicate="within")) if a.t[lk[y]].get("name") == "אזור התעשייה הרצליה פיתוח"}
     for i, o in enumerate(B):
         o["ang"] = 0.; o["shop"] = int(shop[i] > 0 or o.pop("biz", 0) > 0); o.pop("rg", 0); fl = o["fl"]; k = o["h"] / fl if fl else 0
         if not 2.6 <= k <= (4.8 if o["h"] > 60 else 6.5) or o["area"] < 30: o["fl"] = max(1, round((o["h"] - (2.5 if o["h"] > 9 else .4)) / (3.75 if o["h"] > 60 else 3.15))); o["est"] |= 8 if fl else 0   # towers: storeys of 3.75 m, halls and plant floors included
         if not o["y"] and "hy" in o and d[i, 2] >= 160 and o["fl"] <= 5: o["y"] = o["hy"]; o["est"] |= 1
         if not o["y"]: o["y"] = (int(my[i]) if o["fl"] < 9 else 1998) if d[i, 2] < 160 else 1967 if o["fl"] <= 5 else 1980 if o["fl"] <= 9 else 2006; o["est"] |= 1   # far from any known year: most walk-ups went up in the 1950s to 70s
+        if i in park and o["est"] & 1 and o["area"] > 250 and o["fl"] >= 3 and o["use"] in (0, 2, 4): o["use"] = 2; o["y"] = 1988 + int(abs(math.sin(o["c"].x * 12.9898 + o["c"].y * 78.233)) * 43758.5) % 26   # the high-tech district of Herzliya was built over since the 1990s; nobody mapped which house when
         if not o["use"] and z.get(i) and o["area"] > 250: o["use"] = {"industrial": 4 if o["fl"] < 6 else 2, "commercial": 2, "retail": 3}[z[i]]
         if not o["use"] and not o["shed"] and o["area"] > 60: o["use"] = 1
         o["st"] = style(o); t = {**a.t[o["osm"]], **o.pop("look", {})} if o["osm"] >= 0 else {}; o["rgb"] = 0; mt = t.get("building:material", "")
