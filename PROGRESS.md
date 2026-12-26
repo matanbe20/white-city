@@ -138,9 +138,14 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Turns at junctions: the cars' paths had a radius of about 2.3 m at more than half of them. Now 5 m wherever the houses leave room.
 - Lift shafts stand where the map has a lift at the end of a footbridge (8 places).
 - 160 lanterns along the paths of both parks and 404 trees by rule in Superland, where the free height map misses most of them.
-- New test: `tests/parks.mjs`. The tour has a tenth stop, Luna Park at dusk.
+- New test: `tests/parks.mjs`.
 - Checks: street test 0 failures, page tests 0 failures, parks test 0 failures (36 checks). Accuracy: one failure in the local build, two houses beyond the southern edge of the map tiles; corrected in `buildings.py` and gone in the public build, the local build still has to be made again. Views 5.7 to 15.9 ms at 1440p on an RTX 5080 (far above a mid-range card), first picture 9.1 to 9.8 s and 109 MB, worst hitch 56 to 98 ms, memory growth 1.00. The computer was busy: the unchanged milestone 15 build, measured the same hour, varied by a third between runs. Switched on and off in turns, the parks cost under half a millisecond elsewhere in the city and about 2 ms inside Luna Park. One FAIL of the driving test ("smooth at the wheel", 18 ms, limit 17), gone on a quiet machine (6 ms). Public build against the published milestone 15, measured in turns: 5.5 to 9.0 ms against 4.8 to 8.9 ms, up to 1.5 ms slower. Public build: street test 0 failures, accuracy 3 known ones.
 - Autopilot over 103 drives and 41.5 km: never stuck (Rabbi Meir is cured by the wider turns), 2 touches of parked cars, 2 jolts. The limit is one touch in 20 km, so one of the two runs still reports a FAIL.
+
+## Milestone 17: a new tour
+- Nine stops chosen by the owner: the coast and the skyline from the sea, Clock Square in Jaffa, Azrieli, the Diamond Exchange, Icon Tower, Superland, the National Park and the Safari, Yarkon Park as far as Luna Park, Microsoft in Herzliya.
+- At the Icon stop the planned Vertical City rises from its plot and goes away again after the tour, unless it was switched on in the menu.
+- The page test follows every flight and fails if one passes through a building.
 
 ## Known problems
 - Positions of the masts along railway and tram are not mapped: they follow the usual spacing (48 m, less in bends). Which house in Herzliya's high-tech district is glass and which is stone is a guess, except the three modelled ones.
