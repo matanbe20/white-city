@@ -428,7 +428,8 @@ if __name__ == "__main__":
     with cf.ProcessPoolExecutor(12, initializer=init, initargs=(st,)) as ex:
         for r in ex.map(chunk, np.array_split(order, 240)):
             for k, x in r: R[k] = x
-    bad = [(B[k]["id"], R[k]) for k in range(len(B)) if isinstance(R[k], str)]; print("failed", len(bad), bad[:4]); keep = [k for k in range(len(B)) if not isinstance(R[k], str)]
+    bad = [(B[k]["id"], R[k]) for k in range(len(B)) if isinstance(R[k], str)]; print("failed", len(bad), bad[:4]); bx = box(CONTEXT); inn = lambda c: bx[0] // 512 <= c.x // 512 < -(-bx[2] // 512) and bx[1] // 512 <= c.y // 512 < -(-bx[3] // 512)   # the map data reaches a little further than the map tiles
+    keep = [k for k in range(len(B)) if not isinstance(R[k], str) and inn(B[k]["g"].representative_point())]
     if len(bad) > 50: sys.exit("too many failures: not writing an incomplete city")
     vo, io = np.cumsum([0] + [len(R[k][0]) for k in keep]), np.cumsum([0] + [R[k][3].size for k in keep]); np.savez(WORK / "buildings.npz", V=np.concatenate([R[k][0] for k in keep]), N=np.concatenate([R[k][1] for k in keep]), D=np.concatenate([R[k][2] for k in keep]), I=np.concatenate([R[k][3].ravel() for k in keep]), vo=vo, io=io)
     P = np.array([(i, *q) for i, k in enumerate(keep) for q in R[k][5]], "f8"); np.save(WORK / "props.npy", P); A = []

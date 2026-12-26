@@ -41,6 +41,7 @@ def network(R, cross, sig):
                 if co < -.9: x = max(x, 0 if len(A) > 2 else min(5, .4 * r["L"])); continue
                 x = max(x, (R[j]["w"] / 2 + r["w"] / 2 * max(co, 0)) / si + .8) if len(A) > 2 else max(x, 5)
             r["r"][e] = round(min(x, .45 * r["L"]), 1)
+    __import__("turns").widen(R, N)
     group = {}   # signals that stand together work together
     if len(sig):
         t = cKDTree(sig[:, :2]); up = np.arange(len(sig)); find = lambda a: a if up[a] == a else find(up[a])

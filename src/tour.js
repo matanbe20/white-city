@@ -13,6 +13,7 @@ export function shots(ll) {
     { name: 'Ramat Gan', he: 'רמת גן', sub: 'The towers of the Diamond Exchange', h: 16.6, s: 13, f: orbit(at(32.0838, 34.8030, 0), 560, 430, 120, 190, 230, 270, 110) },
     { name: 'Givatayim', he: 'גבעתיים', sub: 'The city on the hills', h: 17.2, s: 12, f: path([at(32.0660, 34.8190, 210), at(32.0690, 34.8150, 190)], [at(32.0735, 34.8080, 80), at(32.0745, 34.7990, 90)]) },
     { name: 'Tel Aviv from the sea', he: 'תל אביב מהים', sub: 'Sunset on the skyline', h: 19.1, s: 14, f: path([at(32.0745, 34.7570, 22), at(32.0800, 34.7590, 48)], [at(32.0760, 34.7780, 60), at(32.0790, 34.7800, 70)]) },
+    { name: 'Luna Park', he: 'לונה פארק', sub: 'The big wheel and the Anaconda beside the Yarkon', h: 19.5, s: 14, f: orbit(at(32.1061, 34.8124, 0), 250, 170, 215, 285, 95, 60, 24, 26) },
     { name: 'Azrieli Center', he: 'מרכז עזריאלי', sub: 'A circle, a triangle and a square, 1999 to 2007', h: 20.4, s: 14, f: orbit(at(32.0744, 34.7919, 0), 520, 400, 60, 140, 180, 240, 110, 130) },
   ];
 }
@@ -26,7 +27,7 @@ export class Tour {
   go(i) { if (i < 0) i = 0; if (i >= this.L.length) return this.end(); this.i = i; this.st = 'out'; this.t = 0; this.fade.classList.add('on'); this.cap.classList.remove('on'); }
   end() { if (!this.on || this.st === 'end') return; this.st = 'end'; this.t = 0; this.fade.classList.add('on'); this.cap.classList.remove('on'); }
   pose(q, t) { const [p, l] = q.f(t), c = this.app.cam; c.position.copy(p); const v = l.clone().sub(p).normalize(); c.rotation.set(Math.asin(v.y), Math.atan2(-v.x, -v.z), 0); const f = q.fov || 50; if (c.fov !== f) { c.fov = f; c.updateProjectionMatrix(); } }
-  loaded() { const T = this.app.tiles; if (T.pending) return false; for (const t of T.T.values()) if (t.d < T.opt.radius * .9 && t.st !== 2) return false; return true; }
+  loaded() { const T = this.app.tiles; if (T.pending || this.app.parks?.busy()) return false; for (const t of T.T.values()) if (t.d < T.opt.radius * .9 && t.st !== 2) return false; return true; }
   update(dt) {
     if (!this.on) return; const { app } = this, q = this.L[this.i]; this.t += dt;
     if (this.st === 'out' || this.st === 'end') { if (this.shown) this.pose(this.shown, Math.min(1, ease(Math.min(1, this.u))));

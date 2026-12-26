@@ -73,6 +73,7 @@ if __name__ == "__main__":
     # planned and being dug: the plot is mapped, the towers are drawn only on request (src/future.js). What a machine once saw there is gone
     if 157445606 in at: q = L.g[at[157445606]]; out["verticalcity"] = rec(q, [int(i) for i in shapely.STRtree(O).query(q.buffer(3), predicate="intersects") if A[i]["id"][:2] == "ms" and shapely.intersection(O[i], q).area > .4 * O[i].area], 0); out["verticalcity"]["r"] = [ring(q)]
     import squares; out |= squares.model(Z)
+    import parks; out |= parks.model(Z, O); import lifts; out |= lifts.model(Z)
     import fuel, stations; out["fuel"] = fuel.model(Z, O); out["stations"] = stations.model(Z, O)
     T = shapely.STRtree(O); W = layer("line"); l = next((W.g[i] for i in range(len(W.id)) if W.id[i] == 5013381), None); S = []
     for d in np.arange(6, l.length - 6, 2.7) if l is not None else []:

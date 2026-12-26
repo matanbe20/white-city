@@ -129,6 +129,19 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Checks: street test 0 failures, accuracy 0 failures, page tests 0 failures. Public build: street test 0 failures, accuracy the 4 known ones. The street test no longer counts lamps on a bridge as in the way of the street below. Views 4.6 to 11.1 ms at 1440p on an RTX 5080 (far above a mid-range card), first picture 8.2 to 8.4 s and 107 to 109 MB, worst hitch 48 to 64 ms, memory growth 1.00. The machine was slower than for milestone 14: that public build and this one, measured in turns, gave the same times. Autopilot over 103 drives and 42.5 km: 1 stuck (Rabbi Meir), 3 touches, 4 jolts, so both runs still report a FAIL.
 - 18 ends of footbridges in the detailed cities still stop in the air.
 
+## Milestone 16: Luna Park and Superland
+- Both amusement parks, asked for by the owner. Every ride of Luna Park is mapped; 41 rides are modelled in all, and they run by day and in the evening, with people in the seats and coloured lights at night.
+- Coasters follow their mapped plans. The seat leans against the force the rider feels, worked out from the bend and the speed, so loops and banked turns come out by themselves. The Boomerang (Anaconda) turns over 3 times and reaches 35.4 m, Kumba 5 times and 33 m, as published.
+- The two big wheels (60 and 35 m), Star Flyer (72 m), Black Mamba (65 m), Skyfall (90 m), the four flower-shaped tents, log flume, cable car, narrow-gauge trains, gates and halls.
+- Superland lay across the southern edge of the map; streets, houses, trees and the lake there are complete now.
+- The rides are built one at a time once a visitor comes within 7 km, and drawn and moved only when near.
+- Turns at junctions: the cars' paths had a radius of about 2.3 m at more than half of them. Now 5 m wherever the houses leave room.
+- Lift shafts stand where the map has a lift at the end of a footbridge (8 places).
+- 160 lanterns along the paths of both parks and 404 trees by rule in Superland, where the free height map misses most of them.
+- New test: `tests/parks.mjs`. The tour has a tenth stop, Luna Park at dusk.
+- Checks: street test 0 failures, page tests 0 failures, parks test 0 failures (36 checks). Accuracy: one failure in the local build, two houses beyond the southern edge of the map tiles; corrected in `buildings.py` and gone in the public build, the local build still has to be made again. Views 5.7 to 15.9 ms at 1440p on an RTX 5080 (far above a mid-range card), first picture 9.1 to 9.8 s and 109 MB, worst hitch 56 to 98 ms, memory growth 1.00. The computer was busy: the unchanged milestone 15 build, measured the same hour, varied by a third between runs. Switched on and off in turns, the parks cost under half a millisecond elsewhere in the city and about 2 ms inside Luna Park. One FAIL of the driving test ("smooth at the wheel", 18 ms, limit 17), gone on a quiet machine (6 ms). Public build against the published milestone 15, measured in turns: 5.5 to 9.0 ms against 4.8 to 8.9 ms, up to 1.5 ms slower. Public build: street test 0 failures, accuracy 3 known ones.
+- Autopilot over 103 drives and 41.5 km: never stuck (Rabbi Meir is cured by the wider turns), 2 touches of parked cars, 2 jolts. The limit is one touch in 20 km, so one of the two runs still reports a FAIL.
+
 ## Known problems
 - Positions of the masts along railway and tram are not mapped: they follow the usual spacing (48 m, less in bends). Which house in Herzliya's high-tech district is glass and which is stone is a guess, except the three modelled ones.
 - Driving: two alleys in Kerem HaTeimanim where a car gets stuck; a step of up to 13 cm under one wheel on Abba Hillel at (2822, -759), where the two carriageways lie 1.2 m apart in height, and at a few motorway ramps.
