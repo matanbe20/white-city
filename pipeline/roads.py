@@ -66,9 +66,23 @@ class Dem:
     def __call__(s, x, y):
         a = s.a; c = np.clip((np.asarray(x, "f8") - s.x0) / 2, 0, a.shape[1] - 1.001); r = np.clip((s.y1 - np.asarray(y, "f8")) / 2, 0, a.shape[0] - 1.001); c0, r0 = c.astype(int), r.astype(int); fc, fr = c - c0, r - r0
         return (a[r0, c0] * (1 - fc) + a[r0, c0 + 1] * fc) * (1 - fr) + (a[r0 + 1, c0] * (1 - fc) + a[r0 + 1, c0 + 1] * fc) * fr
+def counted(L):
+    """A piece of a one-way main street the map gives no number of lanes has as many as the same street right before and after it (the fewer, if they differ; both ends must be known unless it is short)."""
+    way = [i for i, t in enumerate(L.t) if kind(t) >= 3 and t.get("oneway") == "yes" and t.get("name") and not t["highway"].endswith("_link")]; end = lambda i, k: tuple(np.round(shapely.get_coordinates(L.g[i])[k, :2], 1)); out, into, n = {}, {}, {i: int(num(L.t[i].get("lanes"))) for i in way}; new = {}
+    for i in way: out.setdefault((L.t[i]["name"], end(i, 0)), []).append(i); into.setdefault((L.t[i]["name"], end(i, -1)), []).append(i)
+    for _ in range(6):   # several such pieces in a row
+        add = {}
+        for i in way:
+            if n[i]: continue
+            a, b = ([n[j] for j in D.get((L.t[i]["name"], end(i, k)), []) if j != i and n[j]] for D, k in ((into, 0), (out, -1)))
+            if a and b or (a or b) and L.g[i].length < 60: add[i] = min(a + b)
+        if not add: break
+        n.update(add); new.update(add)
+    return new
 def network():
-    L = layer("line"); x0, y0, x1, y1 = box(CONTEXT); R = []
+    L = layer("line"); x0, y0, x1, y1 = box(CONTEXT); R = []; new = counted(L); print("main streets given the lanes of their neighbours", len(new), "km", round(sum(L.g[i].length for i in new) / 1000, 1), "more than two", sum(v > 2 for v in new.values()))
     for i, t in enumerate(L.t):
+        if i in new: t = {**t, "lanes": str(new[i])}
         h = t.get("highway", ""); rail = t.get("railway") in ("rail", "light_rail"); foot = h in ("footway", "pedestrian", "cycleway", "path", "steps") and t.get("bridge", "no") != "no"
         if not (kind(t) >= 0 or rail or foot) or t.get("area") == "yes" or t.get("tunnel", "no") != "no" or t.get("covered") == "yes" or h in ("construction", "proposed"): continue
         if num(t.get("layer")) < 0 and rail: continue
@@ -227,6 +241,79 @@ def level(R):
     for r in R:
         if r["id"] in LOW and len(r["xyz"]): r["xyz"][:, 2] = LOW[r["id"]]
     print("railway decks brought level with the motorway, by up to m", np.round(n, 1))
+def footways(R, up=.12, ramp=11.):
+    """The footways of the HaTa'arucha bridge are part of its two decks: as high as the road beside them, and down to the paths at both ends."""
+    by = {r["id"]: r for r in R if len(r["xyz"]) > 1}; n = []
+    for f, r in ((1182690699, 31786515), (1182690700, 27340010)):
+        if f not in by or r not in by: continue
+        q, c = by[f]["xyz"], by[r]["xyz"]; l0 = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]; l = np.unique(np.r_[np.arange(0, l0[-1], 3), l0]); q = np.column_stack([np.interp(l, l0, q[:, k]) for k in range(3)]); g = shapely.LineString(c[:, :2]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]
+        z = np.interp([g.project(shapely.Point(p)) for p in q[:, :2]], s, c[:, 2]) + up; t = np.clip(np.minimum(l, l[-1] - l) / ramp, 0, 1); n.append(float((z - q[:, 2]).max())); q[:, 2] += (z - q[:, 2]) * t; by[f]["xyz"] = q
+    print("footways level with the road of their bridge, raised by up to m", np.round(n, 1))
+def reach(R, dem, stair=.75, ramp=.11, far=170.):
+    """Footbridges whose deck ends in the air: the mapped stairs and paths they go on into carry its height down to the ground, along the shortest way that can. Nothing is made up: an end without such a way stays as it is."""
+    import collections, heapq; from shapely import STRtree; L = layer("line"); key = lambda q: (round(float(q[0]), 1), round(float(q[1]), 1)); on = collections.Counter(); W = []
+    for i in L.sel(lambda t: t.get("highway") in ("footway", "path", "cycleway", "pedestrian", "steps") and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no" and t.get("indoor") != "yes" and t.get("footway") not in ("sidewalk", "crossing") and t.get("area") != "yes"):
+        c = shapely.get_coordinates(L.g[i])[:, :2]; W.append((i, c, [key(q) for q in c])); on.update(set(W[-1][2])); on.update((W[-1][2][0], W[-1][2][-1]))
+    G = collections.defaultdict(list); E = []
+    for i, c, k in W:
+        cut = [0, *[j for j in range(1, len(c) - 1) if on[k[j]] > 1], len(c) - 1]
+        for a, b in zip(cut, cut[1:]):
+            e = len(E); q = c[a:b + 1]; E.append((i, q, float(np.hypot(*np.diff(q, axis=0).T).sum()), L.t[i]["highway"] == "steps")); G[k[a]].append((e, k[b], 1)); G[k[b]].append((e, k[a], -1))
+    have = collections.Counter(key(p) for r in R if len(r["xyz"]) for p in r["xyz"][:, :2]); road = [r for r in R if r["k"] >= 0 and not r["br"] and len(r["xyz"]) > 1]; RG = np.array([shapely.linestrings(r["xyz"][:, :2]) for r in road], object); T = STRtree(RG); used, new, left = set(), [], []; gz = lambda q: float(dem(np.array([q[0]]), np.array([q[1]]))[0])
+    n = 0
+    for r in R:   # stairs that are mapped as a bridge themselves: their free end stands on the ground
+        if not (r["br"] and r["foot"] and r["t"].get("highway") == "steps" and len(r["xyz"]) > 1): continue
+        c = r["xyz"]; free = [e for e in (0, -1) if have[key(c[e])] < 2 and c[e][2] - gz(c[e]) > .5]
+        if len(free) != 1: continue
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]; e = free[0]; a, b = float(c[-1 if e == 0 else 0][2]), gz(c[e])
+        if abs(a - b) / s[-1] > .85: continue
+        c = c.copy(); c[:, 2] = np.interp(s, [0, s[-1]], [b, a] if e == 0 else [a, b]); r["xyz"] = c; n += 1
+    print("stairs mapped as bridges brought down", n)
+    def lay(P, h, need):
+        """heights along the pieces of a way down: stairs take what they can, ramps the rest, landings stay level"""
+        cs, cr = sum(E[e][2] for e, _ in P if E[e][3]) * stair, sum(E[e][2] for e, _ in P if not E[e][3]) * ramp; a = min(1, need / cs) if cs else 0; b = max(0, need - cs) / cr if cr else 0; out = []
+        for e, d in P:
+            q = E[e][1][::d]; l = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; z = h - l * (stair * a if E[e][3] else ramp * b); h = float(z[-1]); out.append((e, np.column_stack([q, z])))
+        return out
+    def clear(O):
+        for e, c in O:
+            g = shapely.linestrings(c[:, :2]); l = shapely.line_locate_point(g, shapely.points(c[:, :2]))
+            for j in T.query(g, predicate="dwithin", distance=1.5):
+                x = shapely.shortest_line(g, RG[j]); p = shapely.get_coordinates(x)[0]; h = float(np.interp(g.project(shapely.Point(p)), l, c[:, 2])); r = road[j]["xyz"]; z = float(np.interp(RG[j].project(shapely.Point(p)), np.r_[0, np.cumsum(np.hypot(*np.diff(r[:, :2], axis=0).T))], r[:, 2]))
+                if shapely.distance(g, RG[j]) < road[j]["w"] / 2 + 1 and .5 < h - z < 4.3: return False
+        return True
+    for r in [r for r in R if r["br"] and r["foot"] and len(r["xyz"]) > 1]:
+        for p in (r["xyz"][0], r["xyz"][-1]):
+            k0, h = key(p), float(p[2])
+            if h - gz(p) < 1.2 or have[k0] > 1: continue
+            done = False
+            for first in G.get(k0, []):
+                if first[0] in used: done = True; continue
+                Q, n, best = [(E[first[0]][2], 0, first[1], [(first[0], first[2])])], 1, None
+                while Q and n < 4000:
+                    l, _, k, P = heapq.heappop(Q); need = h - gz(k); cap = sum(E[e][2] * (stair if E[e][3] else ramp) for e, _ in P)
+                    if l > far + E[P[-1][0]][2]: continue
+                    if need < cap:
+                        if need > .1:
+                            O = lay(P, h, need)
+                            if clear(O): best = O; break
+                        continue
+                    seen = {e for e, _ in P}
+                    for e, k2, d in G[k]:
+                        if e not in seen and e not in used and k2 != k0: n += 1; heapq.heappush(Q, (l + E[e][2], n, k2, P + [(e, d)]))
+                if best is None: continue
+                done = True
+                for e, c in best:
+                    if e in used: continue
+                    used.add(e); s = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]
+                    if not E[e][3]:   # a ramp ends where it meets the ground
+                        t = np.unique(np.r_[np.arange(0, s[-1], 2.), s]); c = np.column_stack([np.interp(t, s, c[:, j]) for j in range(3)]); z = dem(c[:, 0], c[:, 1]); up = np.flatnonzero(c[:, 2] > z + .05)
+                        if not len(up): continue
+                        c = c[:min(up[-1] + 2, len(c))]
+                    if len(c) < 2 or np.hypot(*(c[-1, :2] - c[0, :2])) < .3: continue
+                    t = {**L.t[E[e][0]], "bridge": "yes", "layer": "1"}; new.append(dict(id=int(L.id[E[e][0]]), g=shapely.linestrings(c[:, :2]), t=t, k=-1, rail=False, foot=True, br=True, lay=1., w=max(2.2, min(num(t.get("width"), 2.4), 5)), p=0, xyz=c, ext=True))
+            if not done: left.append((round(h - gz(p), 1), r["id"], round(float(p[0])), round(-float(p[1]))))
+    R += new; print("ways down from footbridges: pieces", len(new), "stairs", sum(r["t"]["highway"] == "steps" for r in new), "km", round(sum(r["g"].length for r in new) / 1000, 2), "; ends still in the air", len(left)); return left
 def meet(R, dem):
     """the ends of bridges take the height of the finished ground, over their last 14 m"""
     n = lambda p: (round(float(p[0]), 2), round(float(p[1]), 2)); G = {}; was = []
@@ -277,5 +364,5 @@ def fit_dem(R, dem):
     print("  earth taken off bridges at", n, "points"); return Dem(a, dem.x0, dem.y1)
 if __name__ == "__main__":
     t0 = time.time(); R = network(); print("ways", len(R), "bridges", sum(r["br"] for r in R), round(time.time() - t0, 1), flush=True); a = layer("area"); fit_widths(R, a.geo(lambda t: t.get("building", "no") not in ("no", "roof", "demolished"))); fit_kerbs(R); curves(R)
-    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); over_water(R); ramps(R, dem); on_top(R); level(R); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem); meet(R, d2)
+    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); over_water(R); ramps(R, dem); on_top(R); level(R); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem); meet(R, d2); footways(R); reach(R, d2)
     np.save(WORK / "dem.npy", d2.a); (WORK / "dem.json").write_text(json.dumps(dict(x0=int(d2.x0), y1=int(d2.y1), res=2))); pickle.dump(R, open(WORK / "roads.pkl", "wb"), 5); print("done", round(time.time() - t0, 1))

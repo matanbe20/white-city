@@ -117,16 +117,27 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Checks: street test 0 failures, accuracy 0 failures, page tests 0 failures. Public build: street test 0 failures, accuracy the 4 known ones. Views 3.6 to 7.9 ms at 1440p on an RTX 5080 (far above a mid-range card), first picture 6.9 s and 108 MB, worst hitch 42 to 50 ms, memory growth 1.00.
 - Autopilot, half of the usual places: 104 drives, 42.7 km, 1 stuck, 3 touches, 2 jolts; both runs still report a failure.
 
+## Milestone 15: the lower Yarkon, footbridges that reach the ground
+- The river lies level with the sea from its mouth to the Seven Mills weir, as in reality. Its surface went up and down between 1.0 and 2.9 m before, so the bridges almost lay on it. The banks are slopes of earth and grass now.
+- HaTa'arucha bridge after a street photograph: girders, two rows of round columns 24 m apart under each deck, blue railings, footways level with the road (they lay up to 1.3 m lower).
+- 249 street lamps mapped on bridges stood on the ground below and came up through the deck, or stood in the river; they stand on the deck's edge.
+- Main streets: 86 pieces (8.7 km) the map gives no number of lanes take the number of the same street before and after them. Namir Road northbound at the Yarkon has three lanes again.
+- The unnamed trees on the banks of the Yarkon are mostly tall eucalyptus. A timber fence stands along the riverside boardwalks.
+- Footbridges ended in the air at about 80 places in the detailed cities. The stairs and ramps the map draws there now carry the deck down: treads for stairs (at most 37 degrees), ramps of at most 11 %, none with less than 4.3 m over a street. Where the map shows no way down, none is made up; bridges that lead into a building keep their height.
+- Kerbs are painted as in Israel: red and white beside junctions, crossings and main streets without parking, red and yellow at bus stops, blue and white along paid parking in the centre of Tel Aviv.
+- Walkers keep 40 cm from walls, and none walks on the ground under the new ramps.
+- Checks: street test 0 failures, accuracy 0 failures, page tests 0 failures. Public build: street test 0 failures, accuracy the 4 known ones. The street test no longer counts lamps on a bridge as in the way of the street below. Views 4.6 to 11.1 ms at 1440p on an RTX 5080 (far above a mid-range card), first picture 8.2 to 8.4 s and 107 to 109 MB, worst hitch 48 to 64 ms, memory growth 1.00. The machine was slower than for milestone 14: that public build and this one, measured in turns, gave the same times. Autopilot over 103 drives and 42.5 km: 1 stuck (Rabbi Meir), 3 touches, 4 jolts, so both runs still report a FAIL.
+- 18 ends of footbridges in the detailed cities still stop in the air.
+
 ## Known problems
 - Positions of the masts along railway and tram are not mapped: they follow the usual spacing (48 m, less in bends). Which house in Herzliya's high-tech district is glass and which is stone is a guess, except the three modelled ones.
 - Driving: two alleys in Kerem HaTeimanim where a car gets stuck; a step of up to 13 cm under one wheel on Abba Hillel at (2822, -759), where the two carriageways lie 1.2 m apart in height, and at a few motorway ramps.
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
 - Public build only: the free height data puts the banks of the Yarkon about 2 m too high, so six of the seven piers of the Ibn Gabirol bridge have no room and are left out (a fourth known failure of the accuracy test there).
-- The eastern carriageway of the Yarkon Bridge is about 3 m narrower than in reality.
 - Single hitches of up to 80 ms when flying very fast with the frame rate uncapped (99 % of the frames there stay under 23 ms). No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
 - Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-The HaTa'arucha bridge up close, the Toyota Tower in the public build, walkers brushing walls.
+The alleys where the autopilot gets stuck, small hotels in Herzliya.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

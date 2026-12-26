@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, attribute, texture, int, vec2, vec3, vec4, float, floor, fract, mix, step, smoothstep, clamp, max, min, abs, dot, normalize, positionWorld, cameraPosition, cameraViewMatrix, fwidth, varying, property, mx_noise_float, mx_worley_noise_float, exp, dFdx, dFdy, cross, positionView, select, sin, length } from 'three/tsl';
 import { U } from './env.js'; import { skyVis, lampLight } from './sky_occ.js';
-// classes: road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper slabs masonry scrub
+// classes: road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper slabs masonry scrub; from 100 up: painted kerbs, 100 + 8000 x colour + decimetres along the kerb
 // rings where drops land in puddles
 const ripple = (p, d) => { const one = (s, o) => { const q = p.mul(s).add(o), i = floor(q), h = fract(sin(dot(i, vec2(127.1, 311.7))).mul(43758.5)), f = fract(q).sub(.5).sub(vec2(h, fract(h.mul(57.3))).sub(.5).mul(.4)), a = fract(U.time.mul(1.6).add(h.mul(9))), r = f.length(), x = r.sub(a.mul(.34)); return f.div(max(r, .02)).mul(sin(x.mul(70))).mul(exp(abs(x).mul(-26))).mul(a.oneMinus()); }; const g = one(2.6, 0).add(one(4.1, 7.3)).mul(.10).mul(U.rain).mul(smoothstep(26, 8, d)); return vec3(g.x, 0, g.y); };
 export function groundMaterial(tex) {
@@ -30,6 +30,9 @@ export function groundMaterial(tex) {
       .ElseIf(c.lessThan(11.5), () => { col.assign(vec3(.05, .28, .36)); rough.assign(.08); k.assign(0); })
       .ElseIf(c.lessThan(12.5), () => { col.assign(vec3(.34, .10, .07)); })
       .ElseIf(c.lessThan(13.5), () => { const el = cameraPosition.sub(P).normalize().y; col.assign(mix(vec3(.018, .032, .026), vec3(.030, .050, .024), smoothstep(.45, .04, el).mul(n2.mul(.35).add(.75)))); spec.assign(mix(.11, .80, smoothstep(.06, .5, el))); rough.assign(.10); k.assign(0); const w = vec2(mx_noise_float(P.xz.mul(1.3).add(U.time.mul(.6))), mx_noise_float(P.xz.mul(1.7).sub(U.time.mul(.5)))); bx.assign(vec3(w.mul(.05), 1)); k.assign(1); })
+      .ElseIf(c.greaterThan(50), () => { // painted kerbs, a metre of each colour; worn, with concrete where the paint has chipped off
+        const e = cls.sub(100), kd = floor(e.div(8000)), u = e.sub(kd.mul(8000)).div(20), w = fwidth(cls).div(20).max(1e-4), s = mix(smoothstep(float(.5).sub(w), w.add(.5), abs(fract(u).sub(.5)).mul(2)), .5, smoothstep(.25, .7, w)), chip = smoothstep(.12, .55, mx_noise_float(P.mul(9)).mul(.6).add(n2.mul(.55)));
+        const one = select(kd.equal(1), vec3(.050, .105, .23), vec3(.29, .052, .042)), two = select(kd.equal(2), vec3(.50, .35, .06), vec3(.50, .495, .475)); col.assign(mix(mix(one, two, s).mul(n2.mul(.16).add(.94)), vec3(.30, .295, .28), chip.mul(.75))); rough.assign(.7); k.assign(0); })
       .ElseIf(c.greaterThan(35.5), () => { // coastal scrub: dark evergreen bushes with sandy lanes between them
         const s1 = mx_noise_float(P.xz.mul(.13)), s2 = mx_noise_float(P.xz.mul(.55)), s3 = mx_noise_float(P.xz.mul(2.6)), v = s1.mul(.8).add(s2.mul(.45)).add(s3.mul(.30)).add(n3.mul(.5)), g = smoothstep(-.36, -.12, v); col.assign(mix(vec3(.330, .262, .172).mul(lay(6, 2.9).g.mul(.6).add(.4)), mix(vec3(.050, .062, .026), vec3(.150, .135, .072), s2.mul(.8).add(s3.mul(.9)).add(n3.mul(.4)).add(.42).clamp(0, 1)), g)); rough.assign(1); k.assign(.4); })
       .ElseIf(c.greaterThan(34.5), () => { // walls of dark hewn stone, courses of uneven height, under the Ayalon at the Yarkon

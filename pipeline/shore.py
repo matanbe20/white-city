@@ -4,6 +4,10 @@ from rasterio.transform import from_origin
 from scipy import ndimage as nd
 from osm import *
 SEA = -.35
+LOWER, WEIR, AYALON = 31991445, 3211, 1305596830   # the Yarkon below the Seven Mills weir lies level with the sea; the Ayalon runs down into it
+def tidal(A):
+    n = layer("line"); g = dict(zip(n.id, n.g)); low = g[LOWER]; P = [p for i in A.sel(lambda t: t.get("natural") == "water" and t.get("water") == "river") if shapely.intersection(A.g[i], low).length > 100 for p in polys(A.g[i])]
+    return shapely.intersection(shapely.union_all(P), shapely.box(-2000, 0, WEIR, 6000)), g[AYALON]
 if __name__ == "__main__":
     f = WORK / "dem_streets.npy"; m = json.loads((WORK / "dem.json").read_text())
     if not f.exists() or (WORK / "dem.npy").stat().st_mtime > f.stat().st_mtime + 1 and not m.get("shore"): f.write_bytes((WORK / "dem.npy").read_bytes())
@@ -18,5 +22,11 @@ if __name__ == "__main__":
     # level of inland water: low bank heights nearby, harbours at the level of the sea they open to, smoothed along the river, never below the sea
     L = [p for i in A.sel(lambda t: t.get("natural") == "water" or t.get("waterway") in ("riverbank", "dock") or t.get("landuse") in ("reservoir", "basin") or t.get("leisure") == "marina") for p in polys(A.g[i])]; q = 8; r = ras(L, True); h, v = H // q + 1, W // q + 1
     pad = lambda x, fill: np.pad(x, ((0, h * q - H), (0, v * q - W)), constant_values=fill).reshape(h, q, v, q); lo = pad(np.where(wet, SEA + .4, a), 99).min((1, 3)); on = pad(r, False).any((1, 3)); lo = nd.minimum_filter(lo, 3); g = np.where(on, lo, 0); n = nd.gaussian_filter(on.astype(float), 3); lv = np.where(n > 1e-4, nd.gaussian_filter(g, 3) / np.maximum(n, 1e-4), lo); i = nd.distance_transform_edt(n <= 1e-4, return_distances=False, return_indices=True); lv = np.maximum(lv[i[0], i[1]] - .35, SEA + .05).astype("f4")
+    riv, ay = tidal(A); X, Y = m["x0"] - 1 + q * 2 * (np.arange(v) + .5), m["y1"] + 1 - q * 2 * (np.arange(h) + .5); x0, y0, x1, y1 = riv.buffer(300).bounds; ii, jj = np.meshgrid(np.nonzero((Y > y0) & (Y < y1))[0], np.nonzero((X > x0) & (X < x1))[0], indexing="ij"); pt = shapely.points(X[jj], Y[ii]); dr = shapely.distance(riv, pt); base = SEA + .1
+    lv[ii, jj] = np.where(dr < 24, base, np.where(shapely.distance(ay, pt) < 30, np.minimum(lv[ii, jj], base + .012 * dr), lv[ii, jj]))
+    # its banks: a slope of earth down to the water where no street, path or house stands
+    near = ras([shapely.difference(riv.buffer(9), riv)]); keep = [shapely.buffer(shapely.linestrings(r["xyz"][:, :2]), r["w"] / 2 + 1.5, cap_style="flat") for r in pickle.load(open(WORK / "roads.pkl", "rb")) if not r["br"] and len(r["xyz"]) > 1] + [A.g[i].buffer(1) for i in A.sel(lambda t: "building" in t or t.get("highway") or t.get("man_made") == "pier" or t.get("surface") in ("wood", "wooden", "paving_stones"))]; PL = layer("line"); keep += [shapely.buffer(PL.g[i], 2.6, cap_style="flat") for i in PL.sel(lambda t: t.get("highway") in ("footway", "path", "cycleway", "pedestrian", "steps") and t.get("bridge", "no") == "no")]; keep = ras([g for g in keep if g.distance(riv) < 12], True)
+    i0, i1 = np.nonzero(near.any(1))[0][[0, -1]]; j0, j1 = np.nonzero(near.any(0))[0][[0, -1]]; cut = np.s_[max(i0 - 9, 0):i1 + 10, max(j0 - 9, 0):j1 + 10]; dw = nd.distance_transform_edt(~ras([riv])[cut]) * 2.; iy, ix = np.nonzero(dw < 14); dw[iy, ix] = shapely.distance(riv, shapely.points(m["x0"] + 2 * (ix + cut[1].start), m["y1"] - 2 * (iy + cut[0].start))); dk = nd.distance_transform_edt(~keep[cut]) * 2; z = a[cut]; t = nd.gaussian_filter(np.clip(dk / 5 - .2, 0, 1), 1.2) * (dk > 0); a[cut] = np.where((dw < 9) & (z > .1), z + np.minimum(np.maximum(base + .35 + .38 * dw, .1) - z, 0) * t, z).astype("f4")
+    print("lower Yarkon", round(riv.area / 1e4), "ha at", round(base, 2), "m")
     import tayelet; a = tayelet.lift(a, m["x0"], m["y1"]); import sites; a = sites.flatten(sites.level(a, m["x0"], m["y1"]), m["x0"], m["y1"])   # the beach meets the promenade's wall, not a slope
     np.save(WORK / "water.npy", lv); np.save(WORK / "dem.npy", a); (WORK / "dem.json").write_text(json.dumps({**m, "shore": 1, "water": q * 2})); print("beach km2", round(b.sum() * 4e-6, 2), "sea in frame km2", round(wet.sum() * 4e-6, 1), "water level percentiles", np.percentile(lv[on], [5, 50, 95]).round(1))
