@@ -4,7 +4,7 @@ from shapely import wkb
 from shapely.ops import transform
 from config import *
 W, S, E, N = CONTEXT
-AREAS = [CONTEXT, (34.7390, 31.9755, 34.7500, 31.9810)]   # and the whole of Superland, which lies across the southern edge
+AREAS = [CONTEXT] + ([] if JLM else [(34.7390, 31.9755, 34.7500, 31.9810)])   # and the whole of Superland, which lies across the southern edge
 inside = lambda q: any(w <= q.lon <= e and s <= q.lat <= n for w, s, e, n in AREAS)
 class H(osmium.SimpleHandler):
     def __init__(s): super().__init__(); s.f = osmium.geom.WKBFactory(); s.a, s.l, s.p, s.bus, s.bad = [], [], [], [], 0
@@ -28,7 +28,7 @@ class H(osmium.SimpleHandler):
             s.a.append((a.orig_id() * (1 if a.from_way() else -1), dict(t), wkb.loads(s.f.create_multipolygon(a), hex=True)))
         except Exception: s.bad += 1
 if __name__ == "__main__":
-    h = H(); h.apply_file(str(RAW / "israel.osm.pbf"), locations=True)
+    h = H(); h.apply_file(str(RAW0 / "israel.osm.pbf"), locations=True)
     for k, rows in (("area", h.a), ("line", h.l), ("point", h.p)):
         g = np.array([r[2] for r in rows], dtype=object); g = shapely.transform(g, lambda c: np.stack(to_m.transform(c[:, 0], c[:, 1]), 1))
         pq.write_table(pa.table({"id": [r[0] for r in rows], "tags": [json.dumps(r[1], ensure_ascii=False) for r in rows], "wkb": shapely.to_wkb(g)}), WORK / f"osm_{k}.parquet"); print(k, len(rows))

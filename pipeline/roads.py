@@ -31,7 +31,8 @@ def base_dem():
     with rasterio.open(RAW / "gedtm.tif") as r: a = r.read(1).astype("f4"); a = np.where(a > 1e6, np.nan, a); tr, crs = r.transform, r.crs
     wet = ~np.isfinite(a); i = nd.distance_transform_edt(wet, return_distances=False, return_indices=True); a = a[i[0], i[1]]
     out = np.zeros((H, W), "f4"); reproject(a, out, src_transform=tr, src_crs=crs, dst_transform=from_origin(x0 + OX - 1, y1 + OY + 1, 2, 2), dst_crs=CRS, resampling=Resampling.cubic_spline)
-    low = no_towers(out, x0, y1); out = dug(low - np.maximum(low - no_roofs(low, x0, y1) - np.maximum(out - low, 0), 0), x0, y1);   # what was taken off for a tower is not taken off again for its roof
+    out -= SHIFT[2] if JLM else 0   # heights are counted from the region's own level
+    low = no_towers(out, x0, y1); out = (lambda a, *_: a if JLM else dug(a, *_))(low - np.maximum(low - no_roofs(low, x0, y1) - np.maximum(out - low, 0), 0), x0, y1);   # what was taken off for a tower is not taken off again for its roof
     import tayelet; return tayelet.lift(survey(nd.gaussian_filter(out, 9), x0, y1), x0, y1), x0, y1   # 18 m: the 30 m model carries bumps the size of buildings
 def dug(a, x0, y1, pit=(500, 125, 705, 372)):
     """Rabin Square was a pit with heaps of earth (light rail works) when the satellites passed: stretch the ground between the streets around it"""
@@ -143,9 +144,17 @@ def fit_kerbs(R):
     print("streets narrowed to their surveyed kerbs", n, "by their own lamps and trees", own, "by m", np.percentile(was, [10, 50, 90]).round(1) if was else "", flush=True); parking()
 def heights(R, dem):
     """Least squares over the street graph: stay on the ground, bend gently, and keep clear where one way passes over another."""
-    N, P, S, ways = {}, [], [], []
+    N, P, S, ways = {}, [], [], []; wide = {}
+    if JLM:   # on steep hills a side street must not begin to climb before it has left the street it comes from: a point at that street's edge
+        for ri, r in enumerate(R):
+            if r["foot"] or r["rail"]: continue
+            for q in {(round(x, 2), round(y, 2)) for x, y in shapely.get_coordinates(r["g"])}: wide.setdefault(q, []).append((r["w"], ri))
     for ri, r in enumerate(R):
         c = shapely.get_coordinates(shapely.segmentize(r["g"], 14)); ids = []
+        if wide and not r["foot"] and not r["rail"]:
+            l = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; more = [l[i] + s * (max(o) / 2 + .8) for i, (x, y) in enumerate(c) if (o := [w for w, k in wide.get((round(x, 2), round(y, 2)), ()) if k != ri]) for s in (1, -1)]
+            more = [m for m in more if .5 < m < l[-1] - .5 and np.abs(l - m).min() > 1.2]
+            if more: at = np.unique(np.r_[l, more]); at = at[np.r_[True, np.diff(at) > 1e-6]]; old = c; c = np.column_stack([np.interp(at, l, old[:, k]) for k in (0, 1)]); j = np.searchsorted(at, l - 1e-7); c[j] = old
         for x, y in c:
             k = (round(x, 2), round(y, 2)); j = N.get(k)
             if j is None: j = N[k] = len(P); P.append((x, y))
@@ -175,11 +184,11 @@ def heights(R, dem):
         if x.geom_type != "Point": continue
         f = [shapely.line_locate_point(seg[k], x, normalized=True) for k in (s, o)]; X[(s, o)] = (*S[s, :2], f[0], *S[o, :2], f[1], (6.9 if R[ro]["rail"] else 5.2 if R[rs]["foot"] else 6.0))
     X = list(X.values()); act = set(); ln = np.maximum(np.hypot(*(P[S[:, 0]] - P[S[:, 1]]).T), .5); rk = np.array([-9 if r["rail"] or r["foot"] else r["k"] for r in R])[S[:, 2]]; sb = br[S[:, 2]]; dz = np.abs(z[S[:, 0]] - z[S[:, 1]]) / ln
-    lim = np.where(rk < 0, 9., np.where(rk == 0, .13, .075)); lim = np.where(sb, lim, np.maximum(lim, dz + .02)); steep = np.zeros(len(S)); air = on & ~ground; low = np.zeros(n, bool)   # no steeper than a real ramp (natural hills aside); a bridge never dips below the ground
+    lim = np.where(rk < 0, 9., np.where(rk == 0, .13, .075)); lim = np.where(sb, lim, np.maximum(lim, dz + .02)); lim = np.where(~sb & (rk >= 0), np.minimum(lim, np.where(rk == 0, .17, np.where(rk <= 1, .15, .11))), lim) if JLM else lim; steep = np.zeros(len(S)); air = on & ~ground; low = np.zeros(n, bool)   # no steeper than a real ramp (natural hills aside); a bridge never dips below the ground
     sbr = on; near = beside(R, P, S, seg, br); h = z; both = np.zeros(0)
     for it in range(18):
         if it == 0 or it == 2:   # first freely; then streets whose asphalt touches and that lie at about the same height are held together, so that no edge is left between them
-            if it: j, a, b, f = near; d = h[j] - h[a] * (1 - f) - h[b] * f; m = np.abs(d) < np.where(sbr[j] | sbr[a], 1.4, 2.2); j, a, b, f = j[m], a[m], b[m], f[m]; k = 2.5; o = q + np.arange(len(j)); I += [*o] * 3; J += [*j, *a, *b]; V += [*np.full(len(j), k), *(-k * (1 - f)), *(-k * f)]; rhs = [*rhs, *np.zeros(len(j))]; q += len(j); both = m; act = act
+            if it: j, a, b, f = near; d = h[j] - h[a] * (1 - f) - h[b] * f; m = np.abs(d) < np.where(sbr[j] | sbr[a], 1.4, 9. if JLM else 2.2); j, a, b, f = j[m], a[m], b[m], f[m]; k = 2.5; o = q + np.arange(len(j)); I += [*o] * 3; J += [*j, *a, *b]; V += [*np.full(len(j), k), *(-k * (1 - f)), *(-k * f)]; rhs = [*rhs, *np.zeros(len(j))]; q += len(j); both = m; act = act
             rhs = np.array(rhs, float); M = sp.csr_matrix((V, (I, J)), (q, n))
         ex = [(i, *X[i]) for i in act]; e = np.flatnonzero(steep); f = np.flatnonzero(low); W1, W2 = 14. * np.clip(14 / ln[e], 1, 8), 3.; more = sp.csr_matrix((np.r_[W1, -W1, np.full(len(f), W2)], (np.r_[np.arange(len(e)), np.arange(len(e)), len(e) + np.arange(len(f))], np.r_[S[e, 1], S[e, 0], f])), (len(e) + len(f), n)); mr = np.r_[W1 * steep[e] * lim[e] * ln[e], W2 * (z[f] - .4)]
         if ex:

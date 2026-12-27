@@ -1,12 +1,13 @@
 // What coated glass sees: the graded sky, or the real building the reflected ray runs into (8 m height and tone map, pipeline/maps.py)
 import { picture } from './picture.js'; import * as THREE from 'three/webgpu'; import { BASE, U } from './env.js';
 import { Fn, Loop, If, Break, textureLoad, pmremTexture, ivec2, vec2, vec3, float, int, floor, fract, mix, step, smoothstep, max, abs, dot, exp, select, sin, clamp } from 'three/tsl';
-let map, frame; const envs = []; let now = null; export const setMirrorSky = t => { now = t; for (const e of envs) e.value = t; };
-export async function loadMirror() { frame = await (await fetch(BASE + 'tiles/svf.json')).json(); map = await picture(BASE + 'tiles/mirror.png'); map.colorSpace = THREE.NoColorSpace; map.flipY = false; map.generateMipmaps = false; map.minFilter = map.magFilter = THREE.NearestFilter; map.needsUpdate = true; }
+let map; const envs = [], maps = []; let now = null; export const setMirrorSky = t => { now = t; for (const e of envs) e.value = t; };
+export async function loadMirror(dir = '') { const map = await picture(BASE + 'tiles/' + dir + 'mirror.png'); map.colorSpace = THREE.NoColorSpace; map.flipY = false; map.generateMipmaps = false; map.minFilter = map.magFilter = THREE.NearestFilter; map.needsUpdate = true; return map; }
+export function useMirror(m) { map = m; for (const n of maps) n.value = m; }
 const rnd = p => fract(sin(dot(p, vec2(12.9898, 78.233))).mul(43758.5453));
 // P: point on the glass, N: outward normal of the wall, R: reflected direction, px: size of a pixel on the glass in metres
 export const mirrored = (P, N, R, px) => {
-  const at = q => textureLoad(map, ivec2(clamp(q.sub(vec2(frame.x0, frame.z0)).div(8), vec2(0), vec2(frame.w / 8 - 1, frame.h / 8 - 1)))), hOf = s => s.r.mul(s.r).mul(510);
+  const at = q => { const n = textureLoad(map, ivec2(clamp(q.sub(U.frame.xy).div(8), vec2(0), U.frame.zw.div(8).sub(1)))); maps.push(n); return n; }, hOf = s => s.r.mul(s.r).mul(510);
   return Fn(() => {
     const O = P.add(N.mul(9)).toVar(), t = float(6).toVar(), prev = float(0).toVar(), hit = float(0).toVar(), free = float(0).toVar(); // free: the ray has left the building it starts on (upper floors stand behind a wider base)
     Loop({ start: int(0), end: int(20), type: 'int', condition: '<' }, () => { const q = O.add(R.mul(t)); If(q.y.greaterThan(500).and(R.y.greaterThan(0)), () => { Break(); }); If(q.y.lessThan(hOf(at(q.xz))), () => { If(free.greaterThan(.5), () => { hit.assign(1); Break(); }); }).Else(() => { free.assign(1); }); prev.assign(t); t.mulAssign(1.27); });

@@ -90,7 +90,7 @@ export class Traffic {
   /** how full the streets are at this hour */
   hour() { const h = U.hour.value; return h < 1 ? .55 : h < 5.5 ? .22 : h < 7 ? .22 + (h - 5.5) * .52 : h < 20 ? 1 : h < 23 ? 1 - (h - 20) * .12 : .6; }
   update(dt, cam, gy) {
-    this.around(cam); const K = this.near, want = Math.min(this.max, (K.sum || 0) / 62) * this.hour(), first = this.cars.length < want * .5; for (let i = 0; i < (first ? 60 : 4) && this.cars.length < want; i++) this.spawn(cam, first); const dead = new Set(), len = this.len;
+    this.around(cam); const K = this.near, want = Math.min(this.max, (K.sum || 0) / (U.hills.value ? 95 : 62)) * this.hour(), first = this.cars.length < want * .5; for (let i = 0; i < (first ? 60 : 4) && this.cars.length < want; i++) this.spawn(cam, first); const dead = new Set(), len = this.len;
     for (const c of this.cars) {
       const g = c.g; if (!this.S.has(g.id)) { dead.add(c); continue; } if (c.ox != null) this.slide(c, dt); if (!c.nx && g.L - c.d < 90) { this.plan(c); if (!c.nx && c.d > g.L - 2) { dead.add(c); continue; } }
       const q = g.Q[c.l], i = q.indexOf(c), n = c.nx, half = len[c.k] / 2, line = g.L - g.r1 - c.d, hold = g.L - g.q1 - c.d; /* where the turn begins, and where one waits */ let gap = 1e3, stop = 1e3, lv = 0, lg = 1e3; if (i > 0) { lg = gap = q[i - 1].d - c.d - (len[q[i - 1].k] + len[c.k]) / 2; lv = q[i - 1].v; } else if (n) { const Q = n.g.Q[n.l], o = Q[Q.length - 1]; if (o && o !== c) { lg = gap = line + n.len + (o.d - n.g.r0) - (len[o.k] + len[c.k]) / 2; lv = o.v; } else if (!o) { const at = line + n.len + n.g.L - n.g.r0 - n.g.r1, far = c.v * c.v / 8 + 14, u = at < far && this.beyond(n.g, n.l, at, far); if (u && u[1] !== c) { lg = gap = u[0] - (len[u[1].k] + len[c.k]) / 2; lv = u[1].v; } } }

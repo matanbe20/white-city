@@ -22,7 +22,7 @@ if __name__ == "__main__":
     ct = np.full(len(X), "", object)
     for k, z in C.items(): shapely.prepare(z); ct[shapely.contains(z, np.array(X, object))] = k
     for p, t, k in zip(X, Y, ct):
-        if k == "Tel Aviv-Yafo" and MUNI or k == "Ramat Gan" and muni_read.RG or not k: continue
+        if k == HOME and MUNI or k == "Ramat Gan" and muni_read.RG or not k: continue
         s = t.get("addr:street:he") or t["addr:street"]; Q.append((s, t.get("addr:street:en") or EN.get(s, "" if he(s) else s), t["addr:housenumber"], p.x, p.y, k))
     xy = np.array([(q[3], q[4]) for q in Q]); near = T.query_nearest(shapely.points(xy), max_distance=18, all_matches=False); own = np.full(len(Q), -1); own[near[0]] = near[1]; S = collections.defaultdict(dict)
     for q, b in zip(Q, own): S[(q[5], q[0])].setdefault(q[2], (int(b), round(q[3]), round(q[4]), q[1]))

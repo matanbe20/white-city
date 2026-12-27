@@ -12,8 +12,8 @@ export function lazyShadows(csm, sun, app) {
     const r = before.call(this, frame); if (done === S.frame) return r; done = S.frame; /* called once per pass, decided once per frame */ dir.subVectors(sun.target.position, sun.position).normalize(); const turned = dir.distanceToSquared(was) > 1e-12; was.copy(dir); let spare = true; // one layer a frame for age alone
     this.lights.forEach((l, i) => {
       const s = l.shadow, a = at[i] ||= { p: new THREE.Vector3(), n: 1e9, w: 0, m: 0 }, W = s.camera.right - s.camera.left; if (i === 3) s.camera.layers.mask = 1 | 1 << 30; // without NEAR; bit 30 keeps three.js from copying the view's layers
-      d.subVectors(l.position, a.p); d.addScaledVector(dir, -d.dot(dir)); a.n++; let go = !S.on || !app.ready || i < 2 || turned || W !== a.w || s.mapSize.x !== a.m || d.length() > DRIFT[i]; if (!go && spare && a.n >= AGE[i]) { go = true; spare = false; }
+      d.subVectors(l.position, a.p); d.addScaledVector(dir, -d.dot(dir)); a.n++; let go = !S.on || S.jump || !app.ready || i < 2 || turned || W !== a.w || s.mapSize.x !== a.m || d.length() > DRIFT[i]; if (!go && spare && a.n >= AGE[i]) { go = true; spare = false; }
       s.autoUpdate = false; if (go) { s.needsUpdate = true; a.p.copy(l.position); a.n = 0; a.w = W; a.m = s.mapSize.x; S.drawn[i]++; }
-    }); return r;
+    }); S.jump = false; return r;
   };
 }

@@ -31,3 +31,4 @@ def model(Z):
     ordea = dict(pond=at(POND), mound=at(MOUND), lawn=at(LAWN), stage=at(STAGE), statue=at(STATUE), bed=at(BED), a=ROAD, chairs=[[round(x, 2), round(-y, 2), g(x, y), round(t, 2)] for t in (.3, .62, .95, 1.75, 2.3, 2.6, 3.35, 3.7, 4.5, 4.8, 5.75) for x, y in [(POND[0] + 6.9 * math.cos(t), POND[1] + 6.9 * math.sin(t))]], poles=[at(p) for p in ((3833.5, 606.5), (3841.0, 624.0), (3856.5, 632.0), (3873.0, 611.5), (3814.0, 612.5))])
     kofer = dict(beds=[at(b) for b in KBEDS], hats=[at(h) for h in HATS], flag=at((3805.5, 122.5)), lamps=[at(p) for p in ((3789.0, 128.0), (3808.5, 140.0), (3822.0, 137.5), (3837.0, 121.0))])
     return dict(ordeasquare=dict(ring=[], x=3845, z=-610, g=0, h=0, hide=[], **ordea), kofersquare=dict(ring=[], x=3812, z=-130, g=0, h=0, hide=[], **kofer))
+if JLM: solid = lambda: []; clear = free = lambda Q: Q; posts = lambda: np.zeros((0, 2)); model = lambda Z: {}

@@ -9,6 +9,7 @@ USE = dict(apartments=1, residential=1, house=1, detached=1, terrace=1, semideta
 LM = json.loads((Path(__file__).parent / "landmarks.json").read_text(encoding="utf8"))   # what is known about single buildings
 OLD = shapely.Polygon([((x - OX), (y - OY)) for x, y in (to_m.transform(*q) for q in ((34.7490, 32.0520), (34.7520, 32.0575), (34.7575, 32.0580), (34.7605, 32.0545), (34.7575, 32.0490), (34.7510, 32.0480)))])   # Old Jaffa and its market quarter: stone houses
 def style(o):
+    if JLM: return jstyle(o)
     y, f, u, h = o["y"], o["fl"], o["use"], o["h"]
     if o["shed"]: return "shed"
     if o.get("hood") == "jaffa" and f <= 7 and h < 25: return "stone"   # everything on the hill was rebuilt in its own stone, whatever year the survey gives; on the slope heights count from the low side
@@ -26,7 +27,29 @@ def style(o):
     return "modern"
 # old quarters by their mapped outlines, and when their houses went up (only used where no year is known nearby)
 HOODS = {"Neve Tzedek": ("tzedek", 1905), "Kerem HaTeimanim": ("kerem", 1915), "Old Jaffa, Jaffa Port": ("jaffa", 1880), "Florentin": ("florentin", 1933), "Neve Sha'anan": ("shaanan", 1933), "The Old North - Southern part": ("north", 1937), "The Old North - Northern part": ("north", 1946), "Shapira": ("shapira", 1936)}
+# Jerusalem: quarters of before 1948, by outline or by a circle round the mapped name: metres, year its houses are given where none is known
+JHOODS = {"Nahlaot": (330, 1900), "Meah Shearim": (300, 1885), "Batei Ungarin": (120, 1891), "Beit Yisroel": (230, 1895), "HaBukharim": (300, 1905), "Zikhron Moshe": (220, 1908), "Geula": (260, 1928), "Kerem Avraham": (260, 1930), "Nahalat Shiva": (170, 1880), "Russian Compound": (230, 1864), "Morasha": (260, 1900), "Mamilla": (160, 1900), "Yemin Moshe": (230, 1893), "Talbiyeh": (380, 1930), "Rehavia": (430, 1934), "Shaarei Hesed": (170, 1910), "German Colony": (430, 1890), "Greek Colony": (300, 1910), "Baka": (560, 1928), "Old Katamon": (380, 1930), "Kiryat Shmuel": (260, 1934), "Abu Tor": (330, 1925), "Allenby Compound": (150, 1925), "Bab a-Zahara": (350, 1932), "Sheikh Jarrah": (380, 1925), "Wadi al-Joz": (250, 1935), "at-Tur": (260, 1930), "Ein Kerem": (480, 1880), "Moskoviya": (200, 1890), "Silwan": (300, 1925), "Mahane Israel": (130, 1868), "Mekor Haim": (260, 1930), "Beit HaKerem": (330, 1930), "Kiryat Moshe": (200, 1930)}
+def jquarters(B):
+    a, p = layer("area"), layer("point"); T = shapely.STRtree(np.array([o["c"] for o in B], object)); old = shapely.union_all([a.g[i] for i in np.nonzero(a.id == -5862586)[0]])
+    for i in p.sel(lambda t: t.get("name:en") in JHOODS and t.get("place")):
+        r, y = JHOODS[p.t[i]["name:en"]]
+        for k in T.query(p.g[i], predicate="dwithin", distance=r): B[k]["hood"], B[k]["hy"] = "old", y
+    for k in T.query(old, predicate="contains"): B[k]["hood"], B[k]["hy"] = "city", 1850
+    print("houses in the Old City", sum(o.get("hood") == "city" for o in B), "in other old quarters", sum(o.get("hood") == "old" for o in B))
+def jstyle(o):
+    """everything in Jerusalem is faced with its stone by law since 1918 (src/facade.js gives it); this chooses the windows"""
+    y, f, u, h = o["y"], o["fl"], o["use"], o["h"]
+    if o["shed"]: return "shed"
+    if o.get("hood") == "city" and h < 24: return "stone"
+    if u == 5: return "stone" if y < 1948 and f <= 4 else "civic"
+    if u == 4 and f <= 4 and y > 1948: return "industrial"
+    if h > 45: return "glass" if u in (2, 3) else "restower"
+    if u in (2, 3) and f >= 4: return "glass" if y >= 1996 else "concrete"
+    if y < 1949: return "stone" if f <= 4 else "eclectic"
+    if y < 1990: return "block" if f <= 5 else "slab"
+    return "modern"
 def quarters(B):
+    if JLM: return jquarters(B)
     """name the old quarters, and take the style from the municipality's preservation list where it has one"""
     a = layer("area"); P = np.array([o["c"] for o in B], object); T = shapely.STRtree(P); n = 0
     for i in a.sel(lambda t: t.get("name:en") in HOODS and t.get("place")):
@@ -53,6 +76,15 @@ def roofing(B):
 def f0(v, d=np.nan):
     try: return float(str(v).split(";")[0].replace("m", "").strip())
     except ValueError: return d
+def atlas(B, a):
+    """Jerusalem: heights the GlobalBuildingAtlas gives for buildings of the map, by their number there. It reads too low; bent to 688 buildings whose height or floors are mapped"""
+    if not JLM: return
+    H = json.loads((RAW / "gba_osm.json").read_text()); n = 0
+    for o in B:
+        if o["osm"] < 0 or o["h"] > 0: continue
+        k = a.id[o["osm"]]; v = H.get(f"{k}ISR", H.get(f"{k}PSE"))
+        if v: o["h"] = float(np.interp(v, [1, 2, 4, 6.5, 10, 15, 24, 45, 90], [2.7, 3.4, 6.2, 9.2, 13.6, 20, 34, 60, 110])); o["est"] |= 2; n += 1
+    print("heights from the atlas", n)
 def gather(dem):
     a = layer("area"); C = cities(); B = []; bi = a.sel(lambda t: t.get("building", "no") not in ("no", "roof", "demolished", "construction") and num(t.get("layer")) >= 0 and t.get("location") != "underground"); pi = a.sel(lambda t: t.get("building:part", "no") not in ("no",) and f0(t.get("height", num(t.get("building:levels")) * 3.4 or np.nan)) > 2)
     G = a.g[bi]; keep = shapely.area(G) > 9; bi, G = bi[keep], G[keep]
@@ -111,6 +143,7 @@ def gather(dem):
             elif tl or np.isfinite(th): o["fl"], o["h"] = tl, th if np.isfinite(th) else tl * 3.2 + (1.5 if tl > 1 else .6); o["est"] = 0 if np.isfinite(th) else 2
         else: o["fl"], o["h"] = tl, th if np.isfinite(th) else tl * 3.2 + (1.5 if tl > 1 else .6) if tl else 0; o["est"] |= 0 if np.isfinite(th) else 2
         o["shed"] = o["shed"] or int(b in ("shed", "greenhouse", "tent", "carport", "container", "cabin"))
+    atlas(B, a)
     # a building mapped as its base, with the tower above it as a part of its own: the tower gives height, floors, colour and material
     PX = a.g[pi]; PQ = shapely.STRtree(PX); own = {o["osm"] for o in B}; grown = 0
     for o in B:
@@ -139,16 +172,16 @@ def gather(dem):
     print("published heights used", seen)
     # Microsoft outlines where neither source has a building
     t = pq.read_table(RAW / "gba.parquet"); g = shapely.make_valid(shapely.transform(shapely.from_wkb(np.array(t["wkb"].to_pylist(), object)), lambda c: c - (OX, OY))); X = np.array([o["g"] for o in B], object); T = shapely.STRtree(X); hit = np.unique(T.query(g, predicate="intersects")[0]); free = np.ones(len(g), bool); free[hit] = False; free &= shapely.area(g) > 45
-    if MUNI: ta = C["Tel Aviv-Yafo"]; shapely.prepare(ta); free &= ~shapely.contains(ta, shapely.centroid(g))
+    if MUNI: ta = C[HOME]; shapely.prepare(ta); free &= ~shapely.contains(ta, shapely.centroid(g))
     # found by a machine in aerial photos: some "houses" are paving, awnings or playing fields. What the map calls open ground stays open; plazas and playgrounds only in Tel Aviv-Yafo, where the map has every house
-    ta = C["Tel Aviv-Yafo"]; shapely.prepare(ta); intown = shapely.contains(ta, shapely.centroid(g)); s = np.zeros((2, len(g)))
+    ta = C[HOME]; shapely.prepare(ta); intown = shapely.contains(ta, shapely.centroid(g)); s = np.zeros((2, len(g)))
     for n, f in enumerate((lambda t: t.get("place") == "square" or t.get("paved") == "square" or t.get("leisure") in ("pitch", "track") or t.get("natural") in ("beach", "water", "sand"), lambda t: t.get("highway") in ("pedestrian", "footway") or t.get("leisure") == "playground" or "square" in (t.get("place"), t.get("paved")))):
         Q = np.array(a.geo(lambda t: f(t) and not t.get("building")), object); i, j = shapely.STRtree(Q).query(g, predicate="intersects"); np.maximum.at(s[n], i, shapely.area(shapely.intersection(g[i], Q[j])) / np.maximum(shapely.area(g[i]), 1e-6))
     no = (s[0] > .5) | (intown & (s[1] > .3)); print("machine-found outlines on open ground dropped", (no & free).sum(), "of", free.sum()); free &= ~no
     # a building site or a parked train in the middle of a street is no house either
     W = layer("line"); W = np.array([W.g[k] for k in W.sel(lambda t: (t.get("highway", "").replace("_link", "") in ("motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street") or t.get("railway") in ("rail", "light_rail", "tram")) and t.get("tunnel", "no") == "no" and t.get("covered", "no") == "no" and t.get("bridge", "no") == "no" and not str(t.get("layer", "0")).startswith("-"))], object)
     i, j = shapely.STRtree(W).query(g, predicate="intersects"); s = np.zeros(len(g)); np.add.at(s, i, shapely.length(shapely.intersection(g[i], W[j]))); no = s > 4; print("machine-found outlines across a street or railway dropped", (no & free).sum()); free &= ~no
-    ids = t["id"].to_pylist(); n0 = len(B); B += [new(max(polys(g[i]), key=lambda p: p.area), id=ids[i].replace("msIsrael_", "ms")) for i in np.nonzero(free)[0]]; print("municipal", sum(o["muni"] for o in B), "osm", sum(1 for o in B if o["id"][0] in "rw"), "microsoft", len(B) - n0, flush=True)
+    ids = t["id"].to_pylist(); n0 = len(B); B += [new(max(polys(g[i]), key=lambda p: p.area), id=ids[i].replace("msIsrael_", "ms").replace("msWestBank_", "msw")) for i in np.nonzero(free)[0]]; print("municipal", sum(o["muni"] for o in B), "osm", sum(1 for o in B if o["id"][0] in "rw"), "microsoft", len(B) - n0, flush=True)
     c = np.array([(o["c"].x, o["c"].y) for o in B]); area = np.array([o["g"].area for o in B]); P = shapely.points(c); city = np.full(len(B), "", object)
     for n, z in C.items(): shapely.prepare(z); city[shapely.contains(z, P)] = n
     for o, n, z in zip(B, city, area): o["city"], o["area"] = n, z
@@ -159,7 +192,7 @@ def gather(dem):
         for n, i in enumerate(I):
             j = K[q[n]]; w = 1 / (30 + d[n]) * np.exp(-np.log(area[j] / area[i]) ** 2 / .5) * (j != i if skip else 1); s = np.argsort(H[j]); cw = np.cumsum(w[s]); out[n] = H[j][s][np.searchsorted(cw, cw[-1] / 2)] if cw[-1] > 1e-9 else 6
         return np.where(area[I] < 45, np.minimum(out, 4), out)
-    for n in ("Ramat Gan", "Givatayim", "Tel Aviv-Yafo"):
+    for n in CITY.values():
         I = np.array([i for i in K if city[i] == n and area[i] > 80]); I = I[np.linspace(0, len(I) - 1, min(len(I), 3000)).astype(int)]; e = guess(I, True) - H[I]; print(f"height guess tested on {n}: {len(I)} known buildings, median error {np.median(abs(e)):.1f} m, 90 % within {np.percentile(abs(e), 90):.1f} m, bias {e.mean():.1f}", flush=True)
     I = np.nonzero(H <= 2.2)[0]; E = guess(I)
     for i, h in zip(I, E): B[i]["h"] = 3.0 if B[i]["shed"] else float(h); B[i]["est"] |= 4
@@ -280,6 +313,24 @@ def tiled(g, y0, eaves, kind):
         for k in (1, -1):
             q = np.array([[*P(k * a, -k * b), eaves], [*P(k * a, k * b), eaves], [*P(k * a, 0), eaves + h]]); walls.append((q, np.array([*(u * k), 0.]), np.array([[0, 1, 2]])))
     return walls + out, h
+def domes(g, o, z, rng):
+    """the low plastered domes on the houses of the Old City: over each vaulted room one. Rooms are not mapped: a grid of about 5 m along the house, two in three of them domed"""
+    out = []; u = np.array([math.cos(o["ang"]), math.sin(o["ang"])]); v = np.array([-u[1], u[0]]); K = 10
+    for p in polys(g):
+        if p.area < 16 or p.area > 2500: continue
+        c = shapely.get_coordinates(p); a, b = c @ u, c @ v; L, W = np.ptp(a), np.ptp(b); n, m = max(1, round(L / 5.3)), max(1, round(W / 5.3)); free = p.buffer(-.35)
+        for i in range(n):
+            for j in range(m):
+                q = u * (a.min() + (i + .5) * L / n) + v * (b.min() + (j + .5) * W / m); r = min(L / n, W / m, 6.4) * rng.uniform(.36, .43)
+                if rng.random() > .66 or r < 1.05 or not free.contains(shapely.Point(q).buffer(r)): continue
+                h = r * rng.uniform(.5, .72); P, N, I = [], [], []
+                for y, s in ((-.1, 1.), (.42, .9), (.8, .6)):
+                    for k in range(K): t = 2 * math.pi * k / K; d = np.array([math.cos(t), math.sin(t)]); P.append([*(q + d * r * s), z + .12 + h * y]); w = np.array([*(d * s / r), max(y, .05) / h]); N.append(w / np.linalg.norm(w))
+                P.append([*q, z + .12 + h]); N.append([0, 0, 1.])
+                for l in range(2):
+                    for k in range(K): e = l * K + k; f = l * K + (k + 1) % K; I += [[e, f, f + K], [e, f + K, e + K]]
+                I += [[2 * K + k, 2 * K + (k + 1) % K, 3 * K] for k in range(K)]; out.append((np.array(P), np.array(N), np.array(I)))
+    return out
 def boxat(x, y, w, d, ang, z0, z1):
     u = np.array([math.cos(ang), math.sin(ang)]); v = np.array([-u[1], u[0]]); return extrude(shapely.Polygon([(x, y) + u * a * w / 2 + v * b * d / 2 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]), z0, z1, simp=0)
 def inside(free, w, d, ang, rng, tries=26):
@@ -338,6 +389,7 @@ def compile_one(k):
                 for _ in range(6):
                     x, y = rng.uniform(x0, x1), rng.uniform(y0, y1)
                     if shapely.contains_xy(p, x, y) and all(math.hypot(x - q[1], y - q[2]) > 4.5 for q in props): props.append((t, x, y, top[0][0, 2] - par, ang, rng.uniform(.85, 1.2))); break
+    DM = domes(g, o, roof - par, rng) if o.get("hood") == "city" and not o.get("tile") and not o.get("parts") and o["h"] < 24 else []
     # one U axis for coplanar walls, narrow facets chained round curves
     walls, info = {}, {}
     for i, (c, n, t) in enumerate(F):
@@ -391,6 +443,7 @@ def compile_one(k):
         m = np.cross(c[t[:, 1]] - c[t[:, 0]], c[t[:, 2]] - c[t[:, 0]]).sum(0)
         if m @ n < 0: t = t[:, ::-1]
         V.append(c); N_.append(np.tile(n, (len(c), 1))); D.append(d); I.append(t + nv); nv += len(c)
+    for c, n, t in DM: V.append(c); N_.append(n); D.append(np.tile([0., -1., c[:, 2].max(), -30.], (len(c), 1))); I.append(t + nv); nv += len(c)
     return (np.concatenate(V).astype("f4"), np.concatenate(N_).astype("f4"), np.concatenate(D).astype("f4"), np.concatenate(I).astype("u4"), src, props)
 ARCADES = {"אבן גבירול": (-620, 1960)}   # streets whose houses stand over the pavement, and between which latitudes (metres north)
 def arcades(B):
@@ -416,14 +469,15 @@ def chunk(ks):
     return out
 if __name__ == "__main__":
     t0 = time.time(); m = json.loads((WORK / "dem.json").read_text()); dem = Dem(np.load(WORK / "dem.npy", mmap_mode="r"), m["x0"], m["y1"]); B = gather(dem); import kerbs; B = kerbs.trim(B); print("gathered", round(time.time() - t0, 1), flush=True); S = sea(); shapely.prepare(S)
+    if JLM: import jerusalem; jerusalem.terrace(B)
     dz = []
     for o in B:
-        c = shapely.get_coordinates(shapely.segmentize(o["g"], 8)); z = dem(c[:, 0], c[:, 1]); o["gz"], lo = float(np.median(z)), float(z.min()); o["gz"] = o["gz"] if o["gz"] > -.3 else 1.5; o["mlo"] = o["lo"]; o["lo"] = lo
+        c = shapely.get_coordinates(shapely.segmentize(o["g"], 8)); z = dem(c[:, 0], c[:, 1]); lo = float(z.min()); o["gz"] = float(np.median(z)) if o.get("gz") is None else o["gz"]; o["gz"] = o["gz"] if o["gz"] > -.3 else 1.5; o["mlo"] = o["lo"]; o["lo"] = lo
         if np.isfinite(o["mlo"]): dz.append(o["mlo"] - o["gz"])
         r = np.asarray(shapely.minimum_rotated_rectangle(o["g"]).exterior.coords) if o["area"] > 1 else np.zeros((3, 2)); o["ang"] = math.atan2(r[1][1] - r[0][1], r[1][0] - r[0][0]); o["hi"] = o["gz"] + o["h"]; o["pil"] = int(o["pil"] and o["fl"] >= 2 and 7 < o["h"] < 45 and o["area"] > 70)
         spare = o["h"] - (o["fl"] * 3.0 + (2.6 if o["pil"] else .6)); o["roof"] = o["hi"] - (2.6 if spare > 1.6 and o["fl"] >= 3 and o["h"] < 45 else 0)   # the measured top is the stair head, one storey above the roof itself
     if len(dz): print("ground at buildings against the survey: median", np.median(dz).round(2), "abs 50/90 %", np.percentile(np.abs(dz), [50, 90]).round(2))
-    print("houses with arcades", arcades(B)); G = np.array([o["g"] for o in B], object); st = dict(o=[{k: o[k] for k in ("arc", "id", "lo", "hi", "gz", "roof", "ang", "st", "fl", "h", "shed", "pil", "parts", "area", "use", "tile") if k in o} for o in B], g=G)
+    print("houses with arcades", 0 if JLM else arcades(B)); G = np.array([o["g"] for o in B], object); st = dict(o=[{k: o[k] for k in ("arc", "id", "lo", "hi", "gz", "roof", "ang", "st", "fl", "h", "shed", "pil", "parts", "area", "use", "tile", "hood") if k in o} for o in B], g=G)
     order = np.argsort([o["c"].y for o in B]); R = [None] * len(B)
     with cf.ProcessPoolExecutor(12, initializer=init, initargs=(st,)) as ex:
         for r in ex.map(chunk, np.array_split(order, 240)):

@@ -1,5 +1,5 @@
 """Beaches that slope into the sea, a sea floor just under the waterline, and the level of rivers and ponds. Rewrites work/dem.npy; -> work/water.npy (16 m grid)"""
-import json, pickle, rasterio.features, shapely, numpy as np
+import json, pickle, sys, rasterio.features, shapely, numpy as np
 from rasterio.transform import from_origin
 from scipy import ndimage as nd
 from osm import *
@@ -8,6 +8,20 @@ LOWER, WEIR, AYALON = 31991445, 3211, 1305596830   # the Yarkon below the Seven 
 def tidal(A):
     n = layer("line"); g = dict(zip(n.id, n.g)); low = g[LOWER]; P = [p for i in A.sel(lambda t: t.get("natural") == "water" and t.get("water") == "river") if shapely.intersection(A.g[i], low).length > 100 for p in polys(A.g[i])]
     return shapely.intersection(shapely.union_all(P), shapely.box(-2000, 0, WEIR, 6000)), g[AYALON]
+def inland():
+    """Jerusalem has no sea: only ponds, each level at its lowest bank, and playing fields and pools made level"""
+    f = WORK / "dem_streets.npy"; m = json.loads((WORK / "dem.json").read_text())
+    if not f.exists() or (WORK / "dem.npy").stat().st_mtime > f.stat().st_mtime + 1 and not m.get("shore"): f.write_bytes((WORK / "dem.npy").read_bytes())
+    import sites, jerusalem; a = np.load(f).astype("f4"); a = sites.platforms(a, m["x0"], m["y1"]); a = jerusalem.ground(a, m["x0"], m["y1"]); H, W = a.shape; q = 8; h, v = H // q + 1, W // q + 1; lv = a[::q, ::q].copy(); lv = np.pad(lv, ((0, h - lv.shape[0]), (0, v - lv.shape[1])), mode="edge")
+    A = layer("area"); P = [p for g in A.geo(lambda t: t.get("natural") == "water" or t.get("landuse") in ("reservoir", "basin")) for p in polys(g)]; tr = from_origin(m["x0"] - 1, m["y1"] + 1, 2, 2); X, Y = m["x0"] - 1 + q * 2 * (np.arange(v) + .5), m["y1"] + 1 - q * 2 * (np.arange(h) + .5)
+    from roads import Dem; Z = Dem(a, m["x0"], m["y1"])
+    for p in P:
+        c = shapely.get_coordinates(shapely.segmentize(p.exterior, 3)); t = float(np.percentile(Z(*c.T), 3 if p.area > 2e4 else 30)); b = p.bounds
+        if p.area < 2e4:   # a pond in a garden lies level in the slope: the banks are drawn up and down to it, softly
+            r0, r1, c0, c1 = max(int((m["y1"] - b[3] - 40) / 2), 0), int((m["y1"] - b[1] + 40) / 2), max(int((b[0] - 40 - m["x0"]) / 2), 0), int((b[2] + 40 - m["x0"]) / 2); s = np.s_[r0:r1, c0:c1]; w = a[s]; d = nd.distance_transform_edt(rasterio.features.rasterize([(p, 1)], w.shape, transform=from_origin(m["x0"] - 1 + c0 * 2, m["y1"] + 1 - r0 * 2, 2, 2), dtype="u1", all_touched=True) == 0) * 2; k = np.clip((26 - d) / 20, 0, 1); k = k * k * (3 - 2 * k); a[s] = w + (t + .45 - w) * k
+        i = (X > b[0] - 34) & (X < b[2] + 34); j = (Y > b[1] - 34) & (Y < b[3] + 34); lv[np.ix_(j, i)] = t
+    np.save(WORK / "water.npy", lv.astype("f4")); np.save(WORK / "dem.npy", a); (WORK / "dem.json").write_text(json.dumps({**m, "shore": 1, "water": q * 2})); print("ponds", len(P), "ground from", round(float(a.min()), 1), "to", round(float(a.max()), 1))
+if JLM and __name__ == "__main__": inland(); sys.exit()
 if __name__ == "__main__":
     f = WORK / "dem_streets.npy"; m = json.loads((WORK / "dem.json").read_text())
     if not f.exists() or (WORK / "dem.npy").stat().st_mtime > f.stat().st_mtime + 1 and not m.get("shore"): f.write_bytes((WORK / "dem.npy").read_bytes())

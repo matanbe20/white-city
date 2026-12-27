@@ -13,7 +13,7 @@ export class Start {
   now(f) { const b = this.background; this.background = false; try { return f(); } finally { this.background = b; } } // for pictures drawn once, which must not miss anything
   async swallowed() { const q = this.r.backend.device?.queue; if (q) await q.onSubmittedWorkDone(); else await breathe(); }
   async texture(t) { this.r.initTexture(t); await this.swallowed(); await breathe(); }
-  hold() { this.scene.traverse(o => { if (!drawable(o) || this.seen.has(o)) return; this.seen.add(o); this.Q.push([o, o.layers.mask]); o.layers.mask = 0; this.all++; }); }
+  hold(root = this.scene) { root.traverse(o => { if (!drawable(o) || this.seen.has(o)) return; this.seen.add(o); this.Q.push([o, o.layers.mask]); o.layers.mask = 0; this.all++; }); }
   weigh(o) { let n = 0; const g = o.geometry; if (g && !SEEN.has(g)) { for (const k in g.attributes) n += (g.attributes[k].array || g.attributes[k].data?.array)?.byteLength || 0; n += g.index?.array.byteLength || 0; } if (o.instanceMatrix) n += o.instanceMatrix.array.byteLength; return n; }
   // objects that need a pipeline of their own: another material, another set of attributes or another part in shadows
   kind(o) { const g = o.geometry; return [].concat(o.material).map(m => m.uuid).join() + (g ? Object.keys(g.attributes).join() + !!g.index : '') + !!o.isInstancedMesh + !!o.instanceColor + o.castShadow + o.receiveShadow; }

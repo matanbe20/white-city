@@ -58,3 +58,4 @@ def model(Z):
         for i in range(a):
             for j in range(b): cx, cy = x0 + u[0] * (i + .5) * 5 + v[0] * (j + .5) * 5, y0 + u[1] * (i + .5) * 5 + v[1] * (j + .5) * 5; sail.append([round(cx, 2), round(-cy, 2), g(cx, cy), round(float(np.arctan2(u[1], u[0])), 3)])
     return dict(p=p, sun=[[round(float(x), 2), round(-float(y), 2), g(x, y)] for x, y in SUN], sail=sail, pergola=[[a, -b, round(float(Z([a + 6], [b])[0]), 2), round(float(np.interp(b + 6, n, x) - np.interp(b - 6, n, x)) / 12, 3)] for a, b in PERGOLA])
+if JLM: lift = lambda a, x0, y1: a; foot = lambda z, x, y: z(x, y); wall = lambda: np.zeros((0, 2)); areas = lambda: (shapely.Polygon(), shapely.Polygon()); decks = lambda: []; SEATS = PERGOLA = []

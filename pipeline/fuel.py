@@ -100,3 +100,4 @@ def model(Z, O):
         ring = np.asarray(p.exterior.coords)[:-1]; ring = ring if p.exterior.is_ccw else ring[::-1]
         at.append(dict(b=b, r=[[round(float(x), 2), round(float(-y), 2)] for x, y in ring], g=round(max(g), 2), p=[[x, round(h, 2), -y, a] for (x, y, a), h in zip(s, g)], s=[round(best[1], 2), round(float(Z([best[1]], [best[2]])[0]) + .1, 2), round(-best[2], 2), round(best[3], 3)] if best else None))
     print("filling stations", len(at), "pump islands", sum(len(v["p"]) for v in at), "price signs", sum(v["s"] is not None for v in at), "buildings that are only the canopy", len(set(hide))); return dict(ring=[], x=0, z=0, g=0, h=0, hide=sorted(set(hide)), at=at)
+if JLM: CANOPY = []; outlines = lambda: [shapely.box(9e5, 9e5, 9e5 + 1, 9e5 + 1)]; posts = lambda: np.zeros((0, 2)); cars = lambda O: np.zeros((0, 4))

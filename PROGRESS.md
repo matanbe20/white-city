@@ -147,13 +147,22 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - At the Icon stop the planned Vertical City rises from its plot and goes away again after the tour, unless it was switched on in the menu.
 - The page test follows every flight and fails if one passes through a building.
 
-## Milestone 18 (in progress, not published): level pools and courts, fewer stutters
+## Milestone 18: level pools and courts, fewer stutters
 - Swimming pools, fountains and playing fields followed the slope of the ground: 229 of 337 open-air pools and 1,128 of 1,206 fields differed by more than 30 cm from edge to edge, the worst by 7.5 m. Each now has one height, with a bank round it that keeps away from streets (`sites.platforms`). A court is never more than 6 m above or below a street right beside it (14 courts moved for that, by up to 2 m); without this limit the tennis centre at Hadar Yosef got an 8 m wall. After the rebuild 5 of 394 pools and fountains and 44 of 1,206 fields still differ by more than 30 cm. Two new checks in the accuracy test.
 - Stutters: three.js throws a shader away when the last object using it leaves the view and builds it again when one comes back (about 20 ms each for house fronts and glass, several in a row). They are kept now (`src/start.js`). Overhead-line masts are built over several frames instead of one block at a time (`src/wires.js`). Single slow frames remain in a very fast flight.
 - Parked cars keep clear of the metres before and after a tight bend, where a turning car swings wide (about 6,000 of 538,000 taken out). Both touches of the autopilot were there.
 - Two buildings beyond the southern edge of the map tiles are left out.
 - Checks, local build: accuracy and street tests 0 failures; autopilot 43 km: 0 stuck, 0 touches, 3 jolts at (5097,-1173), (-491,4532), (3247,839), one more than the test allows in its first half (the ground there did not change); the bus test failed once (3.3 % of the time off the line, limit 3 %) and passed three repeats. Fast flight at 1440p on an RTX 5080: worst frame 35 to 39 ms (56 to 98 before), 99 % under 28 ms (41 to 46 before; that run had other work beside it); views 3.7 to 8.3 ms; first picture 7.4 s, 109 MB; memory growth 1.00. Public build: street test 0 failures, accuracy the 3 known ones.
 - Still plain: courts have no lines, nets or fences, and hotel pools no terrace or edge.
+
+## Milestone 19: Jerusalem
+- A second city in the same world, at its real place and height, 55 km from Tel Aviv, with the real country between them (terrain and satellite colours). No switch: fly there by hand, or search for a place in either city and the camera flies over (26 s, can be skipped).
+- Old City: walls and gates, Temple Mount, Western Wall and plaza, Holy Sepulchre, Hurva, Tower of David, the churches on the Mount of Olives with its graves, 1,200 lanterns, vaulted souks with goods and lamps. New city: light rail on Jaffa Street, Chords Bridge, Knesset and its forecourt, Supreme Court, National Library, Shrine of the Book, Mahane Yehuda, YMCA, Belz, the parks and squares, Yad Vashem, the zoo, Ein Kerem. 23 famous places have a viewpoint of their own, and most a card with what is known of them.
+- The tour goes on from Tel Aviv with seven stops in Jerusalem.
+- Found by the autopilot: the driving code ignored the base height of Jerusalem's ground tiles, so every tile border was an invisible wall and grass grew underground. Side streets now leave a street at its level.
+- The credits fold away behind "All sources".
+- Checks: `tests/world.mjs` 19, `tests/jerusalem.py`, page tests 67, traffic 37, driving 14, parks 36: no failures. Tel Aviv was rebuilt: of 1,333 files only the lamp map and the list of files differed, then the edge of the sea was corrected. Views in Jerusalem 6.2 to 7.7 ms at 1440p on an RTX 5080 (far above a mid-range card), first picture 7.6 s and 98 MB, worst hitch after the first round 43 ms, no memory growth. The public build passes the same flight test; it is 495 MB.
+- Not good yet: Jerusalem's steepest lanes (see README), the west side of the plaza, ordinary blocks where Mamilla's arcades and the bus station stand.
 
 ## Known problems
 - Positions of the masts along railway and tram are not mapped: they follow the usual spacing (48 m, less in bends). Which house in Herzliya's high-tech district is glass and which is stone is a guess, except the three modelled ones.

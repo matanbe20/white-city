@@ -79,3 +79,4 @@ def model(Z, O):
         e = shapely.segmentize(a.exterior, 8); f = [[round(x, 2), round(-y, 2), g(x, -y)] for x, y in np.asarray(e.coords)[:, :2]]
         out[n] = dict(ring=[], x=R1(c.x), z=R1(-c.y), g=g(c.x, -c.y), h=0, hide=hide, rides=[dict(k=r, x=x, z=z, a=t, g=g(x, z), **o) for r, x, z, t, o in RIDES[n]], houses=houses, lines=L, fence=f, **(dict(pylons=[[x, z, g(x, z)] for x, z in PYLONS], flume=[[x, z, g(x, z)] for x, z in FLUME]) if n == "superland" else {})); print(n, "rides", len(RIDES[n]), "houses", len(houses), "placeholder houses taken out", len(hide))
     return out
+if JLM: paved = lambda: []; free = plant = lit = lambda Q: Q; model = lambda Z, O: {}

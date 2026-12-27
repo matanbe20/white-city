@@ -2,7 +2,7 @@
 import collections, concurrent.futures as cf, math, pickle, sys, time, mapbox_earcut as earcut
 import shapely.ops; from shapely import STRtree
 from scipy.spatial import cKDTree
-from osm import *; from muni_read import MUNI; import muni_read; from roads import num; from seaside import seaside; import bridges
+from osm import *; from muni_read import MUNI; import muni_read; from roads import num; from seaside import seaside; import bridges, jerusalem
 TS, CELL, SEA = 512, 8, -.35
 NAMES = "road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper slabs masonry scrub".split(); CLS = {k: i for i, k in enumerate(NAMES)}
 _g = {}
@@ -13,7 +13,7 @@ def samp(a, x, y, x0, y1, r):
     c = np.clip((np.asarray(x, "f8") - x0) / r, 0, a.shape[1] - 1.001); q = np.clip((y1 - np.asarray(y, "f8")) / r, 0, a.shape[0] - 1.001); c0, r0 = c.astype(int), q.astype(int); fc, fr = c - c0, q - r0
     return (a[r0, c0] * (1 - fc) + a[r0, c0 + 1] * fc) * (1 - fr) + (a[r0 + 1, c0] * (1 - fc) + a[r0 + 1, c0 + 1] * fc) * fr
 def Z(x, y):
-    import tayelet; a, m = grid("dem"); return tayelet.foot(lambda x, y: samp(a, x, y, m["x0"], m["y1"], 2), x, y)
+    import tayelet; a, m = grid("dem"); f = lambda x, y: samp(a, x, y, m["x0"], m["y1"], 2); return jerusalem.step(f, x, y) if JLM else tayelet.foot(f, x, y)
 def Wl(x, y): a, m = grid("water"); return samp(a, x, y, m["x0"] + 8, m["y1"] - 8, m["water"])
 class Mesh:
     def __init__(s): s.V, s.C, s.I, s.n = [], [], [], 0
@@ -210,7 +210,7 @@ def kerbdata(R, G, P):
         if r["k"] < 1 or r["br"]: continue
         c = [tuple(x) for x in r["xyz"][:, :2].round(1).tolist()]
         for n, x in enumerate(c): deg[x] += 1 if n in (0, len(c) - 1) else 2; wid[x] = max(wid[x], r["w"] / 2)
-    J = [x for x, n in deg.items() if n > 2]; C = cities(); poly = {k: shapely.make_valid(C[k]) for k in ("Tel Aviv-Yafo", "Ramat Gan", "Givatayim")}; town = shapely.union_all(list(poly.values())); core = safe(shapely.intersection, poly["Tel Aviv-Yafo"], shapely.box(-9000, -4500, 3200, 4500)); [shapely.prepare(g) for g in (town, core)]
+    J = [x for x, n in deg.items() if n > 2]; C = cities(); poly = {k: shapely.make_valid(C[k]) for k in CITY.values()}; town = shapely.union_all(list(poly.values())); core = safe(shapely.intersection, poly[HOME], shapely.box(-9000, -4500, 3200, 4500)); [shapely.prepare(g) for g in (town, core)]
     S.update(kstreet=(STRtree(G[K]), K), junc=cKDTree(np.array(J)), jw=np.array([wid[x] for x in J]), zebra=cKDTree(np.array([c[:2] for v in S["cross"].values() for c in v])), busstop=cKDTree(shapely.get_coordinates(P.g[P.sel(lambda t: t.get("highway") == "bus_stop")])[:, :2]), ktown=(town, core)); print("junctions for the kerbs", len(J), "bus stops", S["busstop"].n)
 def tile(key):
     i, j = key; b = (i * TS, j * TS, (i + 1) * TS, (j + 1) * TS); box = shapely.box(*b); wide = shapely.box(b[0] - 24, b[1] - 24, b[2] + 24, b[3] + 24); m = Mesh(); own = lambda x, y: b[0] <= x < b[2] and b[1] <= y < b[3]
@@ -229,11 +229,15 @@ def tile(key):
     if not tay.is_empty: parts.insert(0, ("esplanade", safe(shapely.difference, tay, shapely.union_all([clip(k, box) for k in ("grass", "bed", "pool", "timber", "parking")] + [ways["cycle"]]))))
     foot = clip("beachpath", box)
     if not foot.is_empty: parts.insert(0, ("plaza", foot))
-    near_ = shapely.dwithin(cells, road, 2.5) if not road.is_empty else np.zeros(len(cells), bool); near_ |= shapely.dwithin(cells, lakes, 9) if not lakes.is_empty else False   # beside bridges and cuttings the ground bends more than an 8 m piece can follow: 4 m pieces there, 2 m where even that is not enough
+    near_ = shapely.dwithin(cells, road, 2.5) if not road.is_empty else np.zeros(len(cells), bool); near_ |= shapely.dwithin(cells, lakes, 9) if not lakes.is_empty else False; near_ |= shapely.dwithin(cells, jerusalem.cuts()["edge"], 12) if JLM else False   # beside bridges and cuttings the ground bends more than an 8 m piece can follow: 4 m pieces there, 2 m where even that is not enough
     if near_.any():
         q = np.flatnonzero(near_); u = np.arange(5) / 4; U, V_ = np.meshgrid(u, u); x0, y0 = X.ravel()[q], Y.ravel()[q]; h = Z((x0[:, None] + U.ravel() * CELL).ravel(), (y0[:, None] + V_.ravel() * CELL).ravel()).reshape(len(q), 5, 5); flat = h[:, :1, :1] * ((1 - U) * (1 - V_)) + h[:, :1, 4:] * (U * (1 - V_)) + h[:, 4:, :1] * ((1 - U) * V_) + h[:, 4:, 4:] * (U * V_); dev = np.abs(h - flat).max((1, 2)); new = []
         for n, k in ((2, q[(dev > .12) & (dev <= .45)]), (4, q[dev > .45])): a, c = (np.repeat(v.ravel()[k], n * n) + np.tile(o, len(k)) * CELL / n for v, o in ((X, np.tile(np.arange(n), n)), (Y, np.repeat(np.arange(n), n)))); new.append(shapely.box(a, c, a + CELL / n, c + CELL / n))
         if (dev > .12).any(): cells = np.concatenate([np.delete(cells, q[dev > .12]), *new]); tree = STRtree(cells)
+    if JLM and (q := np.flatnonzero(shapely.dwithin(cells, jerusalem.cuts()["edge"], 8))).size:
+        P = list(cells[q])
+        for g in jerusalem.cuts()["r"]: P = [r for p in P for w in (shapely.intersection(p, g), shapely.difference(p, g)) for r in polys(w) if r.area > .002] if shapely.intersects(g.boundary, box) else P
+        cells = np.concatenate([np.delete(cells, q), np.array(P, object)]); tree = STRtree(cells)
     if not med.is_empty: parts.insert(0, ("grass", safe(shapely.intersection, safe(shapely.difference, med.buffer(-.35), trams), S["green"])))
     if not med.is_empty: parts.insert(1, ("sidewalk", safe(shapely.difference, safe(shapely.intersection, med, box), shapely.union_all([clip("grass", box), clip("bed", box), *[g for n, g in parts if n == "ballast" and g is not None]]))))
     rl = next(g for n, g in parts if n == "ballast")
@@ -256,14 +260,14 @@ def tile(key):
         for r in (p.exterior, *p.interiors):
             r = shapely.LineString(r.coords if r.is_ccw else r.coords[::-1])
             for l in lines(shapely.difference(shapely.intersection(r, inner), beach)):
-                if l.length > .05: m.strip(l, "bulkhead", lambda x, y: np.full(len(x), -4.0), up)
+                if l.length > .05: m.strip(l, "masonry" if JLM else "bulkhead", (lambda x, y: Wl(x, y) - 1.2) if JLM else lambda x, y: np.full(len(x), -4.0), up)
     for f in S["steps"].get(key, []): stairs(m, f, "granite" if not jaffa.is_empty and shapely.intersects_xy(jaffa, *f[0][0]) else "sidewalk")
     drape(m, lakes, "lake", Wl, cells, tree)
     for p in polys(lakes):
         for r in (p.exterior, *p.interiors):
             r = shapely.LineString(r.coords[::-1]) if r.is_ccw else shapely.LineString(r.coords)
             for l in lines(shapely.intersection(r, inner)):
-                if l.length > .05: m.strip(l, "dirt", lambda x, y: Wl(x, y) - .3, up)
+                if l.length > .05: m.strip(l, "curb" if JLM else "dirt", lambda x, y: Wl(x, y) - .3, up)
             planks = ways_timber(box)
             if not planks.is_empty:   # a boardwalk along the water has a timber fence on that side
                 for l in lines(shapely.intersection(shapely.intersection(r, inner), planks.buffer(.7))):
@@ -400,6 +404,7 @@ def planted(Q, zone, solid, rng):
     while n < want and len(yard) < 30:
         c = np.column_stack([rng.uniform(x0, x1, 200000), rng.uniform(y0, y1, 200000)]); c = c[shapely.contains_xy(zone, *c.T)]; near = np.zeros(len(c), bool); near[T.query(shapely.points(c), predicate="dwithin", distance=11)[0]] = True; c = free(c[near], 2.4)[:want - n]; yard.append(c); n += len(c); have = cKDTree(np.concatenate([Q[:, :2], row, *yard]))
     c = np.concatenate([row, *yard]); kind = np.r_[rng.choice([0, 1, 2, 3], len(row), p=[.35, .25, .15, .25]), rng.choice([0, 1, 2, 3, 5, 6, 8], len(c) - len(row), p=[.42, .10, .20, .12, .06, .05, .05])]; h = np.r_[rng.uniform(5.5, 9.5, len(row)), rng.uniform(4, 9, len(c) - len(row))]; print("trees by rule: along streets", len(row), "in yards", n, "km2", round(zone.area / 1e6, 1)); return np.column_stack([c, h * 3.2, kind, h])
+def arid(t): return JLM and (t.get("landuse") in ("forest", "orchard", "cemetery") or t.get("natural") == "wood")   # needles, stones and thistles, not lawn
 def trees(solid):
     """x, y, trunk cm, species, height. Municipal survey and canopy outlines in Tel Aviv, mapped trees and canopy peaks elsewhere."""
     P = layer("point"); L = layer("line"); rng = np.random.default_rng(3); Q = []; i = P.sel(lambda t: t.get("natural") == "tree"); c = shapely.get_coordinates(P.g[i]); sp = [5 if (t := P.t[k]).get("leaf_type") == "palm" or "alm" in t.get("species", "") + t.get("genus", "") + t.get("taxon", "") else 1 if "icus" in t.get("genus", "") + t.get("species", "") else 0 for k in i]; ht = [num(P.t[k].get("height"), 0) for k in i]; Q += [(x, y, 0, s, h) for (x, y), s, h in zip(c, sp, ht)]
@@ -408,7 +413,7 @@ def trees(solid):
         for f in muni_read.features("trees"):
             g = f.get("geometry"); n = f["attributes"].get("tree_name") or ""
             if g and isinstance(g.get("x"), float): Q.append((g["x"] - OX, g["y"] - OY, 0, next((v for k, v in SPECIES if k in n), 0), 0))
-    Q = np.array(Q, "f8"); A = [Q]; have = cKDTree(Q[:, :2]); city = cities()["Tel Aviv-Yafo"]; city = shapely.union(city, cities()["Ramat Gan"]) if (RAW / "muni/rg_canopies.json").exists() else city
+    Q = np.array(Q, "f8"); A = [Q]; have = cKDTree(Q[:, :2]); city = cities()[HOME]; city = shapely.union(city, cities()["Ramat Gan"]) if (RAW / "muni/rg_canopies.json").exists() else city
     if MUNI and (RAW / "muni/canopies.json").exists():
         F = [f for n in ("canopies", "rg_canopies") if (RAW / f"muni/{n}.json").exists() for f in muni_read.features(n) if f.get("geometry")]; g = np.array([muni_read.poly(f["geometry"]) for f in F], object); ar = shapely.area(g); c = shapely.get_coordinates(shapely.point_on_surface(g)); r = np.sqrt(ar / np.pi); print("canopies", len(g), "area percentiles", np.percentile(ar, [5, 50, 95, 99.5]).round()); T = cKDTree(c); d, k = T.query(Q[:, :2]); ok = d < np.maximum(r[k], 1.5); Q[ok, 4] = np.clip(1.6 * r[k[ok]] + 3, 3.5, 17); A[0] = Q
         N = []
@@ -442,6 +447,8 @@ def trees(solid):
     for g in S["scrub"][1]: x0, y0, x1, y1 = g.bounds; X, Y = np.meshgrid(np.arange(x0, x1, 8.5), np.arange(y0, y1, 8.5)); q = np.column_stack([X.ravel(), Y.ravel()]) + dice.uniform(-4, 4, (X.size, 2)); c.append(q[(dice.random(len(q)) < .8) & shapely.contains_xy(shapely.buffer(g, -2), *q.T)])
     c = np.concatenate(c); c = c[(cKDTree(Q[:, :2]).query(c)[0] > 3.5) & (shapely.STRtree(S["street"][1]).query_nearest(shapely.points(c), return_distance=True, all_matches=False)[1] > 7)]; Q = np.concatenate([Q, np.column_stack([c, np.zeros(len(c)), np.full(len(c), 9), dice.uniform(1.9, 4.2, len(c))])]); wild = np.unique(S["scrub"][0].query(shapely.points(Q[:, :2]), predicate="within")[0]); wild = wild[~np.isin(Q[wild, 3], (7, 9))]; Q[wild, 3] = 2; print("bushes of the coastal scrub", len(c))   # no garden trees among them: carobs and other grey-green ones
     zone = detail_area() if len(A) < 3 else shapely.difference(detail_area(), city); Q = np.concatenate([Q, planted(Q, zone, solid, rng)])
+    if JLM:   # the hills: Aleppo pine, cypress, olive and a few broad crowns; none of the coast's palms, ficus and jacaranda, or nearly none
+        h = Q[:, 4]; wild = Q[:, 3] == 9; palm = (Q[:, 3] == 5) & (np.arange(len(Q)) < len(A[0])); u = rng.random(len(Q)); tall = np.select([u < .55, u < .78, u < .82], [7, 4, 8], 0); small = np.select([u < .38, u < .58, u < .72, u < .75], [2, 7, 4, 3], 0); Q[:, 3] = np.where(wild, 9, np.where(palm, 5, np.where(h > 8, tall, small)))
     T, G = solid; n0 = len(A[0]); i, k = T.query(shapely.points(Q[:n0, :2]), predicate="within"); e = shapely.boundary(G[k]); p = shapely.get_coordinates(shapely.shortest_line(shapely.points(Q[i, :2]), e)).reshape(-1, 2, 2); v = p[:, 1] - p[:, 0]; w = np.hypot(*v.T); ok = (w > .02) & (w < 3); Q[i[ok], :2] = p[ok, 1] + v[ok] / w[ok, None] * .6; print("surveyed trees moved out of walls", ok.sum())   # a survey is a metre or two off: a tree by the house, not in it
     # crowns hang over a bank, trunks do not stand in the water: back to the bank if it is near, else gone
     WT, WG = S["lake"]; i, k = WT.query(shapely.points(Q[:, :2]), predicate="within"); p = shapely.get_coordinates(shapely.shortest_line(shapely.points(Q[i, :2]), shapely.boundary(WG[k]))).reshape(-1, 2, 2); v = p[:, 1] - p[:, 0]; d = np.hypot(*v.T); ok = (d > .02) & (d < 5); Q[i[ok], :2] = p[ok, 1] + v[ok] / d[ok, None] * 1.2; Q = np.delete(Q, np.unique(np.r_[i[~ok], WT.query(shapely.points(Q[:, :2]), predicate="within")[0]]), 0); print("trees in the water: moved to the bank", ok.sum(), "dropped", (~ok).sum())
@@ -491,15 +498,18 @@ def setup():
         for p in polys(g):
             q = p.representative_point(); w = float(Wl(np.array([q.x]), np.array([q.y]))[0]); inland = not shapely.dwithin(se, q, 60) and w > .3; G2.append(p); S["slabs"].append((c, w + .7 if inland else h, 0))
     G2 = np.array(G2, object); S["slab"] = (STRtree(G2), G2); S["boardwalk"] = shapely.union_all([g for g, c, h in sl if h > 2]); print("piers and boardwalks", len(G2))
-    reg("plaza", [*sel(lambda t: t.get("highway") in ("pedestrian", "footway") or t.get("place") == "square" or t.get("man_made") == "quay"), *blvd, *[g.buffer(16) for g in sel(lambda t: t.get("name") == "קניון ביאליק")]]); reg("rock", sel(lambda t: t.get("natural") in ("bare_rock", "scree", "cliff"))); reg("pier", sel(lambda t: t.get("man_made") == "pier")); reg("bed", sel(lambda t: t.get("landuse") == "flowerbed")); reg("sand", beach); import fuel; reg("parking", [*sel(lambda t: t.get("amenity") in ("parking", "fuel") and t.get("parking") not in ("underground", "multi-storey", "rooftop") or t.get("highway") in ("service", "residential")), *fuel.forecourt()])
+    reg("plaza", [*sel(lambda t: t.get("highway") in ("pedestrian", "footway") or t.get("place") == "square" or t.get("man_made") == "quay"), *blvd, *[g.buffer(16) for g in sel(lambda t: t.get("name") == "קניון ביאליק")]]); reg("rock", sel(lambda t: t.get("natural") in ("bare_rock", "scree", "cliff"))); reg("pier", sel(lambda t: t.get("man_made") == "pier")); reg("bed", sel(lambda t: t.get("landuse") == "flowerbed" and not JLM)); reg("sand", beach); import fuel; reg("parking", [*sel(lambda t: t.get("amenity") in ("parking", "fuel") and t.get("parking") not in ("underground", "multi-storey", "rooftop") or t.get("highway") in ("service", "residential")), *fuel.forecourt()])
     reg("paving", [g.difference(shapely.union_all(sel(lambda t: t.get("leisure") == "garden" or t.get("landuse") == "flowerbed" or t.get("leisure") == "swimming_pool" or t.get("name") == "" ))) for g in sel(lambda t: t.get("paved") == "square")]); S["green"] = shapely.union_all([shapely.buffer(L.g[k], 14) for k in L.sel(lambda t: t.get("name") == "אבן גבירול" and t.get("highway") in ("primary", "secondary"))])   # medians planted with grass and palms
     walk_, foot_ = tayelet.areas(); reg("tayelet", polys(walk_)); reg("beachpath", polys(foot_))
     import landmarks; LN = layer("line"); reg("market", polys(shapely.union_all([LN.g[i].buffer(6.5) for i in range(len(LN.id)) if LN.id[i] in (5013381, *landmarks.ALLEYS)])))   # paved from wall to wall, no lawn under the stalls
-    reg("jaffa", sel(lambda t: t.get("name:en") == "Old Jaffa, Jaffa Port" and t.get("place")))
+    reg("jaffa", sel(lambda t: t.get("name:en") == "Old Jaffa, Jaffa Port" and t.get("place")) if not JLM else [A.g[i] for i in range(len(A.id)) if abs(int(A.id[i])) == 5862586])   # and so is the Old City of Jerusalem
     reg("scrub", sel(lambda t: t.get("natural") in ("scrub", "heath")))
-    reg("grass", sel(lambda t: t.get("leisure") in ("park", "garden", "dog_park", "golf_course") or t.get("leisure") == "pitch" or t.get("landuse") in ("grass", "village_green", "forest", "recreation_ground", "orchard", "cemetery") or t.get("natural") in ("wood", "shrubbery", "wetland"))); reg("dirt", sel(lambda t: t.get("landuse") in ("construction", "brownfield", "farmland", "quarry") or t.get("natural") == "grassland" and (t.get("attraction") == "animal" or t.get("barrier") == "fence")))
+    reg("grass", sel(lambda t: t.get("leisure") in ("park", "garden", "dog_park", "golf_course") or t.get("leisure") == "pitch" or t.get("landuse") in ("grass", "village_green", "forest", "recreation_ground", "orchard", "cemetery") or t.get("natural") in ("wood", "shrubbery", "wetland")) if not JLM else sel(lambda t: not arid(t) and (t.get("leisure") in ("park", "garden", "dog_park") or t.get("landuse") == "flowerbed" or t.get("leisure") == "pitch" or t.get("landuse") in ("grass", "village_green", "recreation_ground")))); reg("dirt", sel(lambda t: arid(t) or t.get("landuse") in ("construction", "brownfield", "farmland", "quarry") or t.get("natural") == "grassland" and (t.get("attraction") == "animal" or t.get("barrier") == "fence")))
     W = json.loads((WORK / "buildings.json").read_text(encoding="utf8")); O = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); solid = (STRtree(O), O); xy = np.array([(a["x"], a["n"]) for a in W]); bk = collections.defaultdict(list)
     for n, (i, j) in enumerate(np.floor(xy / TS).astype(int).tolist()): bk[i, j].append(n)
+    if JLM:   # the middle of town is paved from house to house along the light rail and its walking streets
+        mid = shapely.box(-2450, -150, -750, 950); c = [L.g[k].buffer(24 if L.t[k].get("railway") else 9) for k in L.sel(lambda t: t.get("railway") == "light_rail" and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no" or t.get("highway") == "pedestrian") if L.g[k].intersects(mid)]
+        c = shapely.difference(shapely.intersection(shapely.union_all(c), mid), shapely.union_all([*S["grass"][1], *S["dirt"][1], *S["parking"][1]])); reg("plaza", [*S["plaza"][1], *polys(c)]); print("paved along the light rail", round(c.area / 1e4, 1), "ha")
     S["bt"] = {k: np.array(v) for k, v in bk.items()}; q = np.unique(np.floor(xy / 40).astype(int), axis=0); reg("yard", shapely.get_parts(shapely.union_all(shapely.box(q[:, 0] * 40, q[:, 1] * 40, q[:, 0] * 40 + 40, q[:, 1] * 40 + 40).tolist()).buffer(22, join_style="mitre")))
     br = [*sel(lambda t: t.get("man_made") in ("breakwater", "groyne")), *[shapely.buffer(L.g[k], 5) for k in L.sel(lambda t: t.get("man_made") in ("breakwater", "groyne"))]]; br = shapely.union_all(br); cr = [k for k, r in enumerate(R) if r["k"] >= 0 and not r["br"]]; cr = [shapely.buffer(G[k], R[k]["w"] / 2 + 1) for k in np.array(cr)[STRtree(G[cr]).query(br, predicate="intersects")]]; br = br.difference(shapely.union_all(cr)) if cr else br; reg("break", [br]); S["breakall"] = shapely.boundary(br)   # a road on a breakwater runs between the rocks, not under them
     # crossings and signals: turned to the street they stand on
@@ -515,6 +525,7 @@ def setup():
     M = [(p.x, p.y, 0) for p in P.geo(lambda t: t.get("highway") == "street_lamp")]
     if MUNI: M += [(f["geometry"]["x"] - OX, f["geometry"]["y"] - OY, {13: 1, 9: 2, 10: 0}.get(int(num(f["attributes"].get("k_sug"))), 0)) for f in muni_read.features("lamps") if isinstance((f.get("geometry") or {}).get("x"), float) and num(f["attributes"].get("k_sug")) != 11 and num(f["attributes"].get("ms_panasim"), 1) > 0]
     kt = cKDTree(np.array(M)[:, :2]); M += [(x, y, 0) for x in (580, 652) for y in range(196, 345, 24) if kt.query((x, y))[0] > 14]   # Rabin Square: the masts along its long sides are not mapped, their spacing is assumed
+    if JLM: M += jerusalem.lamps([(L.g[k], num(L.t[k].get("width")) or 3.2) for k in L.sel(lambda t: t.get("highway") in ("footway", "pedestrian", "steps", "path", "living_street") and t.get("tunnel", "no") == "no" and t.get("indoor", "no") == "no" and t.get("bridge", "no") == "no")], solid)
     for g in (A.g[k] for k in A.sel(lambda t: t.get("highway") == "pedestrian" and t.get("surface") == "wood")):   # the wooden deck of the port: no lamp is mapped there, one every 24 m along its edges is assumed
         if g.area < 3000: continue
         q = [r for p in polys(g.buffer(-3)) for r in (p.exterior, *p.interiors) if r.length > 40]; c = np.array([r.interpolate(d).coords[0][:2] for r in q for d in np.arange(0, r.length, 4.)]); c = c[kt.query(c)[0] > 18]; k = []; [k.append(v) for v in c if all(math.hypot(*(v - u)) > 24 for u in k)]; c = k; M += [(*v, 2) for v in c]; print("lamps on the wooden deck", len(c))

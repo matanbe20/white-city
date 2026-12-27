@@ -61,6 +61,6 @@ export class Controls {
       const n = h.face.normal.clone(); if (walk) n.setY(0); if (n.lengthSq() < 1e-6) break; n.normalize(); const into = m.dot(n); if (into >= 0) break; const room = Math.max(0, h.distance - pad) * -d.dot(n); m.addScaledVector(n, -into - Math.min(room, -into)); this.vel.addScaledVector(n, -Math.min(0, this.vel.dot(n))); if (i === 2) m.set(0, 0, 0);
     }
     if (walk) { const q = p.clone().add(m), y = this.floor(q); if (y === null || y < -.55) { this.vel.set(0, 0, 0); } /* wading ends at the knees */ else { const o = this.app.drive?.roads.out(q.x, q.z, R); p.x = o ? o[0] : q.x; p.z = o ? o[1] : q.z; } const t = (y ?? p.y - EYE) + EYE; p.y += (t - p.y) * (1 - Math.exp(-dt * 14)); }
-    else { p.add(m); const F = this.app.frame; p.x = clamp(p.x, F.x0 - 5000, F.x0 + F.w); p.z = clamp(p.z, F.z0, F.z0 + F.h); p.y = clamp(p.y, Math.max(1, this.tiles.height(p.x, p.z)) + 1.5, 4000); }
+    else { p.add(m); const w = this.app.world, o = w.R.off, s = w.R.key === 'tlv' ? 1 : -1e9; /* as far as the country reaches */ p.x = clamp(p.x, -13500 - o.x, 85000 - o.x); p.z = clamp(p.z, -31500 - o.z, 75000 - o.z); p.y = clamp(p.y, Math.max(s, this.tiles.height(p.x, p.z)) + 1.5, 5000); }
   }
 }

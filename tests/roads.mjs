@@ -1,8 +1,8 @@
-// An autopilot drives your car, with its real physics, along streets all over the city: node tests/roads.mjs [places] [first place]
+// An autopilot drives your car, with its real physics, along streets all over the city: node tests/roads.mjs [places] [first place]; CITY=jlm for Jerusalem
 // (needs the dev server and Chrome). It must get through without touching anything, without a hard jolt and without getting stuck.
 import { chromium } from 'playwright';
 const n = +(process.argv[2] || 60), from = +(process.argv[3] || 0), b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 640, height: 400 } }), errs = []; let bad = 0; const check = (n, ok, got = '') => { bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', n, got); }; p.on('pageerror', e => errs.push(e.message));
-await p.goto((process.env.URL || 'http://localhost:5179/') + '?v=rothschild'); await p.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
+await p.goto((process.env.URL || 'http://localhost:5179/') + (process.env.CITY === 'jlm' ? '?v=oldcity' : '?v=rothschild')); await p.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
 await p.evaluate(() => {
   const { traffic: T, drive: D } = app, { car, roads } = D, W = 2.82, cl = (v, a, b) => Math.min(b, Math.max(a, v)); T.max = 0; for (const c of T.cars) T.drop(c); T.cars = []; app.ctl.mode = 'fly';
   const bez = (c, t, i) => { const u = 1 - t; return u * u * u * c.A[i] + 3 * u * u * t * c.a[i] + 3 * u * t * t * c.b[i] + t * t * t * c.B[i]; };
@@ -26,7 +26,7 @@ await p.evaluate(() => {
     } Math.random = rnd; return out;
   };
 });
-const tot = { m: 0, runs: 0, hit: [], jolt: [], stuck: [], air: 0, off: 0 }; let seed = 4711; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, spots = []; while (spots.length < from + n) { const x = Math.round(-2600 + rnd() * 9000), z = Math.round(-5600 + rnd() * 10600); spots.push([x, z]); }
+const tot = { m: 0, runs: 0, hit: [], jolt: [], stuck: [], air: 0, off: 0 }; let seed = 4711; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, spots = []; while (spots.length < from + n) { const J = process.env.CITY === 'jlm', x = Math.round(J ? -6800 + rnd() * 9000 : -2600 + rnd() * 9000), z = Math.round(J ? -5500 + rnd() * 11500 : -5600 + rnd() * 10600); spots.push([x, z]); }
 for (const [x, z] of process.env.AT ? [process.env.AT.split(',').map(Number)] : spots.slice(from)) {
   await p.evaluate(([x, z]) => app.view({ x, z, y: 60, yaw: 0, pitch: -50 }), [x, z]); await p.waitForFunction(([x, z]) => { const t = app.tiles; let ok = 0; for (const [a, b] of [[0, 0], [420, 0], [-420, 0], [0, 420], [0, -420]]) { const q = t.T.get(app.drive.roads.key(x + a, z + b)); if (!q || q.st === 2) ok++; } return ok === 5; }, [x, z], { timeout: 12000, polling: 100 }).catch(() => {});
   const R = await p.evaluate(([x, z]) => window.run(x, z, 420), [x, z]); for (const r of R || []) { tot.runs++; tot.m += r.m; tot.hit.push(...r.hit); tot.jolt.push(...r.jolt); if (r.stuck) tot.stuck.push(r.stuck); tot.air += r.air || 0; tot.off = Math.max(tot.off, r.off || 0); }

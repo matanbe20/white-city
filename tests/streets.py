@@ -39,7 +39,7 @@ def audit():
             for k in R:
                 c = [h for h in H.get(k, ()) if h < y + .75]
                 if c: y = z[k] = max(c)
-    ok = np.isfinite(z) | np.isnan(z); P, z, i, ref = P[ok], z[ok], i[ok], ref[ok]; N = 6; same = lambda n: (P[n:, 3] == P[:-n, 3]) & (P[n:, 4] == P[:-n, 4]) & (P[n:, 2] > P[:-n, 2]); step, kick, slope = np.zeros((3, len(z))); step[1:] = np.where(same(1), np.nan_to_num(np.abs(np.diff(z))), 0)
+    ok = np.isfinite(z) | np.isnan(z); P, z, i, ref = P[ok], z[ok], i[ok], ref[ok]; N = 6; same = lambda n: (P[n:, 3] == P[:-n, 3]) & (P[n:, 4] == P[:-n, 4]) & (P[n:, 2] > P[:-n, 2]) & (P[n:, 2] - P[:-n, 2] < .75 * n); step, kick, slope = np.zeros((3, len(z))); step[1:] = np.where(same(1), np.nan_to_num(np.abs(np.diff(z))), 0)
     s = same(2 * N); kick[N:-N] = np.where(s, np.nan_to_num(np.abs(z[2 * N:] - 2 * z[N:-N] + z[:-2 * N]) / 3), 0); slope[N:-N] = np.where(s, np.nan_to_num(np.abs(z[2 * N:] - z[:-2 * N]) / 6), 0); return G, P, z, i, ref, step, kick, slope, br
 def wheels(G):
     """where a wheel runs on a kerb while the car is in the middle of its lane: height of the wheel tracks against the middle, across the street"""

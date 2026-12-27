@@ -38,6 +38,7 @@ def levels(L, base, grow):
 def ring(g): p = max(polys(g), key=lambda q: q.area); p = shapely.simplify(p, .12); p = shapely.geometry.polygon.orient(p, 1.0); return [[round(x, 2), round(-y, 2)] for x, y in np.asarray(p.exterior.coords)[:-1, :2]]
 if __name__ == "__main__":
     A = json.loads((WORK / "buildings.json").read_text(encoding="utf8")); O = shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)); by = {a["id"]: i for i, a in enumerate(A)}; L = layer("area"); at = {int(k): i for i, k in enumerate(L.id)}; out = {}
+    if JLM: import jerusalem, fuel, lifts, sys; out = jerusalem.model(Z, O, by, A) | lifts.model(Z) | dict(fuel=fuel.model(Z, O)); OUT.mkdir(parents=True, exist_ok=True); (OUT / "landmarks.json").write_text(json.dumps(out, separators=(",", ":"))); print({n: (len(v["ring"]), v["g"], len(v["hide"])) for n, v in out.items()}); sys.exit()
     def rec(g, hide, h): c = g.centroid; q = shapely.get_coordinates(shapely.segmentize(g, 4)); z = Z(q[:, 0], q[:, 1]); return dict(ring=ring(g), x=round(c.x, 2), z=round(-c.y, 2), g=round(float(np.median(z)), 2), lo=round(float(z.min()), 2), h=h, hide=hide)
     for n, ids in WANT.items():
         i = next((by[k] for k in ids if k in by), None)

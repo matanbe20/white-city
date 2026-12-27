@@ -1,6 +1,6 @@
 """Building sites in Herzliya Pituach (src/herzliya.js): level ground, forecourts and garden trees. The free height data there is a 30 m grid with the old buildings half left in it.
 Each site has its own axes: u along the building, w to its right (roughly south)."""
-import math, numpy as np, shapely
+import math, numpy as np, shapely; from config import JLM
 MS, FEDCO, O2 = (2964.1, 8714.2, -.3683), (3490.0, 9595.0, -.4517), (3490.0, 9680.0, -.2566)
 def world(s, u, w): c, n = math.cos(s[2]), math.sin(s[2]); return s[0] + u * c + w * n, s[1] + u * n - w * c
 def local(s, x, y): c, n = math.cos(s[2]), math.sin(s[2]); return (x - s[0]) * c + (y - s[1]) * n, (x - s[0]) * n - (y - s[1]) * c
@@ -61,8 +61,11 @@ def platforms(a, x0, y1, r=2, reach=6.):
     was = a[y[at], x[at]]; to = H[k]; out = d > 0; fall = np.clip(np.abs(was - to) * 1.6, 3, 13); w = np.clip(1 - d / fall, 0, 1); m = np.flatnonzero(out & (w > 0)); q, s = way.query_nearest(P[at[m]], max_distance=4, return_distance=True, all_matches=False); away = np.full(len(m), 1.); away[q[0]] = np.clip(s / 4, 0, 1); w[m] *= away
     now = was * (1 - w) + to * w; c = m[q[0]]; line = wl[q[1]]; p = P[at[c]]; hw = Z(*shapely.get_coordinates(shapely.line_interpolate_point(line, shapely.line_locate_point(line, p))).T); room = .5 + .9 * np.minimum(d[c], s); far = s > .3   # between a court and a street no ridge or trench is left standing: not steeper than 42 degrees from either
     now[c] = np.where(far, np.clip(now[c], np.minimum(to[c], hw) - room, np.maximum(to[c], hw) + room), now[c])
+    if JLM: v = np.flatnonzero(~out); q, s = way.query_nearest(P[at[v]], max_distance=3, return_distance=True, all_matches=False); f = np.clip(s / 3, 0, 1); f = f * f * (3 - 2 * f); v = v[q[0]]; now[v] = was[v] * (1 - f) + now[v] * f   # on a steep hill the street keeps its slope, not the court its corner
     a[y[at], x[at]] = now; print("level pools and pitches", len(G), "in", n, "groups; ground moved by more than 1 m at", int((np.abs(a[y[at], x[at]] - was) > 1).sum()), "points of the grid"); return a
 def plane(a, x0, y1, r, q, h, w, fall=5):
     b = q.bounds; i0, i1, j0, j1 = int((b[0] - x0) / r) - 6, int((b[2] - x0) / r) + 7, int((y1 - b[3]) / r) - 6, int((y1 - b[1]) / r) + 7
     X, Y = np.meshgrid(x0 + np.arange(i0, i1) * r, y1 - np.arange(j0, j1) * r); P = shapely.points(X, Y); k = np.clip(1 - shapely.distance(P, q) / fall, 0, 1) * (shapely.distance(P, w) > 2.2); a[j0:j1, i0:i1] = a[j0:j1, i0:i1] * (1 - k) + h * k
     return a
+if JLM:   # none of these places is there
+    PLANT = []; paved = solid = lambda: []; level = flatten = lambda a, x0, y1, r=2: a
