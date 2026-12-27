@@ -147,15 +147,23 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - At the Icon stop the planned Vertical City rises from its plot and goes away again after the tour, unless it was switched on in the menu.
 - The page test follows every flight and fails if one passes through a building.
 
+## Milestone 18 (in progress, not published): level pools and courts, fewer stutters
+- Swimming pools, fountains and playing fields followed the slope of the ground: 229 of 337 open-air pools and 1,128 of 1,206 fields differed by more than 30 cm from edge to edge, the worst by 7.5 m. Each now has one height, with a bank round it that keeps away from streets (`sites.platforms`). A court is never more than 6 m above or below a street right beside it (14 courts moved for that, by up to 2 m); without this limit the tennis centre at Hadar Yosef got an 8 m wall. After the rebuild 5 of 394 pools and fountains and 44 of 1,206 fields still differ by more than 30 cm. Two new checks in the accuracy test.
+- Stutters: three.js throws a shader away when the last object using it leaves the view and builds it again when one comes back (about 20 ms each for house fronts and glass, several in a row). They are kept now (`src/start.js`). Overhead-line masts are built over several frames instead of one block at a time (`src/wires.js`). Single slow frames remain in a very fast flight.
+- Parked cars keep clear of the metres before and after a tight bend, where a turning car swings wide (about 6,000 of 538,000 taken out). Both touches of the autopilot were there.
+- Two buildings beyond the southern edge of the map tiles are left out.
+- Checks, local build: accuracy and street tests 0 failures; autopilot 43 km: 0 stuck, 0 touches, 3 jolts at (5097,-1173), (-491,4532), (3247,839), one more than the test allows in its first half (the ground there did not change); the bus test failed once (3.3 % of the time off the line, limit 3 %) and passed three repeats. Fast flight at 1440p on an RTX 5080: worst frame 35 to 39 ms (56 to 98 before), 99 % under 28 ms (41 to 46 before; that run had other work beside it); views 3.7 to 8.3 ms; first picture 7.4 s, 109 MB; memory growth 1.00. Public build: street test 0 failures, accuracy the 3 known ones.
+- Still plain: courts have no lines, nets or fences, and hotel pools no terrace or edge.
+
 ## Known problems
 - Positions of the masts along railway and tram are not mapped: they follow the usual spacing (48 m, less in bends). Which house in Herzliya's high-tech district is glass and which is stone is a guess, except the three modelled ones.
 - Driving: two alleys in Kerem HaTeimanim where a car gets stuck; a step of up to 13 cm under one wheel on Abba Hillel at (2822, -759), where the two carriageways lie 1.2 m apart in height, and at a few motorway ramps.
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
 - Public build only: the free height data puts the banks of the Yarkon about 2 m too high, so six of the seven piers of the Ibn Gabirol bridge have no room and are left out (a fourth known failure of the accuracy test there).
-- Single hitches of up to 80 ms when flying very fast with the frame rate uncapped (99 % of the frames there stay under 23 ms). No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
+- Single hitches of up to about 40 ms when flying very fast with the frame rate uncapped (99 % of the frames there stay under 28 ms). No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
 - Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-The alleys where the autopilot gets stuck, small hotels in Herzliya.
+Lines, nets and fences on courts and terraces round pools; footbridge ends in the air (28 places in the detailed cities, listed by position in the count of milestone 18), the two alleys in Kerem HaTeimanim, what is left of single slow frames when flying fast.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

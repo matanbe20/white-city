@@ -23,12 +23,12 @@ export class Wires {
       // the points over the tracks, for the portals: every wire below one gets its own bracket
       this.P = new Map(); for (const q of W.pts) { const k = Math.floor(q[0] / 32) + '_' + Math.floor(q[1] / 32); (this.P.get(k) || this.P.set(k, []).get(k)).push(q); } }).catch(() => { });
   }
-  steelOf(c, far) {
+  *steelOf(c, far) { // a piece at a time: a whole block of masts took up to 19 ms of one frame
     const out = []; for (const p of c.posts) { const [kind, x, z, foot, top, ang, r, foot2] = p, P = [], f = foot - top - .5; /* local: x across the track, to its left; heights below the top */
       if (kind === 0 || kind === 1) { P.push(paint(new THREE.CylinderGeometry(.11, .15, -f, far ? 6 : 14).translate(0, f / 2, 0), POLE)); if (!far) P.push(paint(new THREE.CylinderGeometry(.24, .24, .05, 12).translate(0, f + .54, 0), POLE)); for (const o of kind ? [r] : [r, -r]) arm(P, 0, o, -.35 - .9, -.35, far); }
       else if (kind === 2) { mast(P, 0, 0, f, far); arm(P, 0, r, -1 - 1.35, -1, far); }
       else { mast(P, 0, 0, f, far); mast(P, r, 0, foot2 - top - .5, far); lattice(P, 0, r, -.62, 0, far); const nx = -Math.sin(ang), nz = -Math.cos(ang), i0 = Math.floor((x + nx * r / 2) / 32), j0 = Math.floor((z + nz * r / 2) / 32); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const q of this.P?.get(i + '_' + j) || []) { const u = (q[0] - x) * nx + (q[1] - z) * nz, v = (q[0] - x) * Math.cos(ang) - (q[1] - z) * Math.sin(ang); if (Math.abs(v) > .6 || u < .5 || u > r - .5) continue; const w = q[2] - top, s = u > r / 2 ? 1 : -1, b = u + s * 1.9; P.push(bar([b, w - .1, 0], [b, -.6, 0], far ? .08 : .1, STEEL)); arm(P, b, -s * 1.9, w, w + q[3], far); } }
-      const g = mergeGeometries(P); g.rotateY(ang + Math.PI / 2); g.translate(x - c.x, top, z - c.z); out.push(g); P.forEach(q => q.dispose()); }
+      const g = mergeGeometries(P); g.rotateY(ang + Math.PI / 2); g.translate(x - c.x, top, z - c.z); out.push(g); P.forEach(q => q.dispose()); yield; }
     if (!out.length) return null; const g = mergeGeometries(out); out.forEach(q => q.dispose()); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.steel); m.position.set(c.x, 0, c.z); m.castShadow = !far; m.receiveShadow = true; m.name = 'mast'; m.updateMatrixWorld(true); m.matrixAutoUpdate = false; this.scene.add(m); return m;
   }
   wiresOf(c) {
@@ -40,9 +40,9 @@ export class Wires {
   feet(x, z, L) { for (const c of this.T.values()) if (Math.abs(c.x - x) < 340 && Math.abs(c.z - z) < 340) for (const [k, X, Z, y, , a, r, y2] of c.posts) for (const [u, v, w] of k === 3 ? [[X, Z, y], [X - Math.sin(a) * r, Z - Math.cos(a) * r, y2]] : [[X, Z, y]]) if (Math.abs(u - x) < 55 && Math.abs(v - z) < 55) L.push({ x: u, z: v, y: w, r: .16, n: 'mast' }); }
   drop(m) { if (m) { this.scene.remove(m); m.geometry.dispose(); m.dispatchEvent({ type: 'dispose' }); } return undefined; }
   update(cam) {
-    if (!this.W) return; this.frame.value = (this.frame.value + 1) % 64; let next = null, best = 1e9; // one new piece a frame, the nearest missing one
+    if (!this.W) return; this.frame.value = (this.frame.value + 1) % 64; if (this.job) { const t = performance.now(), { c, k, g } = this.job; let q; do q = g.next(); while (!q.done && performance.now() - t < 2.5); if (q.done) { c[k] = q.value; this.job = null; } } let next = null, best = 1e9; // one new piece a frame, the nearest missing one
     for (const c of this.T.values()) { const d = Math.hypot(Math.max(0, Math.abs(cam.x - c.x) - 256), Math.max(0, Math.abs(cam.z - c.z) - 256), Math.max(0, cam.y - c.y - 10)); if (d > FAR + 200 && !c.on) continue; c.on = d < FAR + 200;
       for (const k in LIM) { const want = k === 'far' ? d >= NEAR && d < FAR : d < LIM[k]; if (want && c[k] === undefined && d < best) { best = d; next = [c, k]; } if (c[k]) { c[k].visible = want || (k === 'far' && d < NEAR && c.near === undefined); if (!want && d > LIM[k] + 160) c[k] = this.drop(c[k]); } else if (c[k] === null && d > LIM[k] + 160) c[k] = undefined; } }
-    if (next) { const [c, k] = next; c[k] = k === 'wire' ? this.wiresOf(c) : this.steelOf(c, k === 'far'); }
+    if (next && next[1] === 'wire') next[0].wire = this.wiresOf(next[0]); else if (next && !this.job) this.job = { c: next[0], k: next[1], g: this.steelOf(next[0], next[1] === 'far') };
   }
 }

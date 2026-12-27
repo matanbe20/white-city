@@ -228,7 +228,7 @@ def box_of(P): sz = np.array(SIZE)[P[:, 4].astype(int)] / 2; x, y = np.cos(P[:, 
 def in_lane(P, half=1.2):
     """parked cars in the way of a car in the middle of its lane"""
     from kerbs import bends
-    G = [g for f in (WORK / "traffic").glob("*.json") for g in json.loads(f.read_text(encoding="utf8"))["graph"] if not g["z"] or g.get("u")]; import turns; Q = [l for g in G for l in lanes(g)]; B = box_of(P); hit = [STRtree([*Q, *turns.graph(G)]).query(B, predicate="dwithin", distance=half)[0], STRtree([b for l in Q for b in bends(l)]).query(B, predicate="dwithin", distance=half + .3)[0]]; return np.unique(np.concatenate(hit))
+    G = [g for f in (WORK / "traffic").glob("*.json") for g in json.loads(f.read_text(encoding="utf8"))["graph"] if not g["z"] or g.get("u")]; import turns; Q = [l for g in G for l in lanes(g)]; B = box_of(P); hit = [STRtree([*Q, *turns.graph(G)]).query(B, predicate="dwithin", distance=half)[0], STRtree([b for l in Q for b in bends(l, lead=8)]).query(B, predicate="dwithin", distance=half + .3)[0]]; return np.unique(np.concatenate(hit))
 def rough(P):
     """heights along a street on the ground, for the places where the page's own 8 m grid of heights is off by more than 8 cm; else 0"""
     l = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; s = np.linspace(0, l[-1], max(2, int(l[-1] / 2.5))); x, y = (np.interp(s, l, P[:, k]) for k in (0, 1)); z = Z(x, y); u, v = np.floor(x / 8) * 8, np.floor(y / 8) * 8; a, b = (x - u) / 8, (y - v) / 8

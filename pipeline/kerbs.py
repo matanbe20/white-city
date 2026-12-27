@@ -5,14 +5,14 @@ from roads import num, fits
 def count(r):
     """one way? how many lanes? as in tiles.setup"""
     t, w = r["t"], r["w"]; one = t.get("oneway") in ("yes", "1", "-1") or t.get("highway", "").startswith("motorway") or t.get("junction") == "roundabout"; n = max(1, int(num(t.get("lanes"))) or max(1 if one else 2, round((w - 2.05 * r["p"]) / 3.4) if r["k"] > 1 else 1)); return one, 1 if w < 6 and not one and r["k"] >= 1 else fits(n, w, r["p"], one) if r["k"] >= 1 else n
-def bends(l, tight=.28):
+def bends(l, tight=.28, lead=1):
     """the pieces of a line that turn by more than .28 in 4 m (a radius under 14 m): the back wheels run inside the front ones there"""
     out = []
     for g in shapely.get_parts(l):
         n = int(g.length)
         if n < 5: continue
         q = shapely.get_coordinates(shapely.line_interpolate_point(g, np.linspace(0, g.length, n + 1))); d = np.diff(q, axis=0); h = np.unwrap(np.arctan2(d[:, 1], d[:, 0])); k = np.flatnonzero(np.abs(h[4:] - h[:-4]) > tight)
-        if len(k): out += [shapely.linestrings(q[max(0, i[0] - 1):i[-1] + 7]) for i in np.split(k, np.flatnonzero(np.diff(k) > 1) + 1)]
+        if len(k): out += [shapely.linestrings(q[max(0, i[0] - lead):i[-1] + 6 + lead]) for i in np.split(k, np.flatnonzero(np.diff(k) > 1) + 1)]
     return out
 def paths(half=1.4):
     """the strip a car needs in the middle of every lane, half its width to each side with some room to spare"""
