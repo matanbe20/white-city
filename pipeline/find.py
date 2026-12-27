@@ -25,7 +25,8 @@ if __name__ == "__main__":
         if k == HOME and MUNI or k == "Ramat Gan" and muni_read.RG or not k: continue
         s = t.get("addr:street:he") or t["addr:street"]; Q.append((s, t.get("addr:street:en") or EN.get(s, "" if he(s) else s), t["addr:housenumber"], p.x, p.y, k))
     xy = np.array([(q[3], q[4]) for q in Q]); near = T.query_nearest(shapely.points(xy), max_distance=18, all_matches=False); own = np.full(len(Q), -1); own[near[0]] = near[1]; S = collections.defaultdict(dict)
-    for q, b in zip(Q, own): S[(q[5], q[0])].setdefault(q[2], (int(b), round(q[3]), round(q[4]), q[1]))
+    k = np.flatnonzero(own < 0); a, b = T.query(shapely.points(xy[k]), predicate="dwithin", distance=30); one = np.bincount(a, minlength=len(k)) == 1; m = one[a]; own[k[a[m]]] = b[m]; print("a little further off, but only one building there", int(m.sum()))
+    for q, b in sorted(zip(Q, own), key=lambda v: v[1] < 0): S[(q[5], q[0])].setdefault(q[2], (int(b), round(q[3]), round(q[4]), q[1]))
     for t, g in zip(W.t, W.g):   # streets without a single address still can be found
         n = t.get("name:he") or t.get("name")
         if t.get("highway") in ("motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "pedestrian") and n:

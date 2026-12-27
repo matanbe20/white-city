@@ -2,7 +2,7 @@
 import collections, concurrent.futures as cf, math, pickle, sys, time, mapbox_earcut as earcut
 import shapely.ops; from shapely import STRtree
 from scipy.spatial import cKDTree
-from osm import *; from muni_read import MUNI; import muni_read; from roads import num; from seaside import seaside; import bridges, jerusalem
+from osm import *; from muni_read import MUNI; import muni_read; from roads import num; from seaside import seaside; import bridges, courts, jerusalem
 TS, CELL, SEA = 512, 8, -.35
 NAMES = "road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper slabs masonry scrub".split(); CLS = {k: i for i, k in enumerate(NAMES)}
 _g = {}
@@ -362,6 +362,12 @@ def tile(key):
     for x, y, d0, d1, w in S["cross"].get(key, ()):   # zebra crossings where they are mapped
         d = np.array([d0, d1]); n = np.array([-d1, d0]); k = max(3, int((w - .5) / 1.0)); wd = 3.4
         for f in np.arange(k) - (k - 1) / 2: ribbon(m, np.array([x, y]) - d * wd / 2 + n * f * 1.0, d, n, wd, .5, "white", Z, .025)
+    for k in near("courtl", box):   # the lines of the sports pitches, every line in pieces of 2 m that lie on the ground
+        q, w = S["courtw"][k]; n = len(q) - 1; d = np.diff(q, axis=0); l = np.hypot(*d.T)
+        for a, e, s in zip(q[:-1], d, l):
+            if s < .01: continue
+            e = e / s; f = np.linspace(0, s, max(1, math.ceil(s / 2)) + 1); mid = a + np.outer((f[:-1] + f[1:]) / 2, e); on = (mid[:, 0] >= b[0]) & (mid[:, 0] < b[2]) & (mid[:, 1] >= b[1]) & (mid[:, 1] < b[3])
+            for t in np.flatnonzero(on): ribbon(m, a + e * (f[t] - w / 2 * (t == 0)), e, np.array([-e[1], e[0]]), f[t + 1] - f[t] + w / 2 * ((t == 0) + (t == len(f) - 2)), w, "white", up, .035)
     V, C, I = m.out(); lane_ = safe(shapely.difference, shapely.union_all([cap(k) for k in serv]), road) if serv else shapely.Polygon()
     def lift(a, w): a = np.asarray(a, "f8").reshape(-1, w); return np.column_stack([a[:, :2], up(a[:, 0], a[:, 1]) if len(a) else np.zeros(0), a[:, 2:]])
     def mine(k, w):
@@ -371,7 +377,7 @@ def tile(key):
         return q[np.sort(np.unique((q[:, :2] / .4).round(), axis=0, return_index=True)[1])] if len(q) else q
     np.savez(WORK / "tiles" / f"{i}_{j}.npz", gV=V, gC=C, gI=I, sea=shore_things(b), bench=lift(mine("benches", 3), 3), trees=lift(mine("trees", 5), 5), lamps=on_deck(lift(mine("lamps", 4), 4), box), b=B); return key, len(V), len(I)
 def shore_things(b):
-    q = S["things"]; q = q[(q[:, 1] >= b[0]) & (q[:, 1] < b[2]) & (q[:, 2] >= b[1]) & (q[:, 2] < b[3])]; z = np.where(np.isfinite(q[:, 5]), q[:, 5], Z(q[:, 1], q[:, 2]) + .13 if len(q) else 0); return np.column_stack([q[:, :3], z, q[:, 3:5]])   # kind, x, y, height, direction, scale
+    q = np.concatenate([S["things"], np.column_stack([S["courtt"], np.full(len(S["courtt"]), np.nan)])]); q = q[(q[:, 1] >= b[0]) & (q[:, 1] < b[2]) & (q[:, 2] >= b[1]) & (q[:, 2] < b[3])]; z = np.where(np.isfinite(q[:, 5]), q[:, 5], Z(q[:, 1], q[:, 2]) + .13 if len(q) else 0); return np.column_stack([q[:, :3], z, q[:, 3:5]])   # kind, x, y, height, direction, scale
 def kerb(q, road, box, far=3.5):
     """what stands on the asphalt by less than 3 m belongs just behind the kerb; anything further in is dropped"""
     on = shapely.contains_xy(road.buffer(.35), q[:, 0], q[:, 1])
@@ -520,6 +526,7 @@ def setup():
     for x, y in zip(*a):
         p = P.g[i[x]]; g = G[dry[y]]; r = R[dry[y]]; s = g.project(p); u, v = g.interpolate(max(0, s - 1)), g.interpolate(min(g.length, s + 1)); e = np.array([v.x - u.x, v.y - u.y]); e /= np.hypot(*e) + 1e-9
         for sd in ((1,) if r["one"] else (1, -1)): n = np.array([e[1], -e[0]]) * sd; q = np.array([p.x, p.y]) + n * (r["w"] / 2 + .7); sg[int(q[0] // TS), int(q[1] // TS)].append((*q, math.atan2(e[1] * sd, e[0] * sd), min(r["w"] / 2, 5)))
+    kinds_ = [(t, g) for t, g in zip(A.t, A.g) if t.get("leisure") == "pitch"]; built = shapely.union_all(O[STRtree(O).query([g for _, g in kinds_], predicate="intersects")[1]]).buffer(-1); QL, QT, QN = courts.layout(kinds_, built); S["courtw"] = QL; g_ = np.array([shapely.LineString(q) for q, _ in QL], object); S["courtl"] = (STRtree(g_), g_); S["courtt"] = np.array(QT, "f8").reshape(-1, 5); print("courts", QN, flush=True)
     S["cross"] = dict(C); S["sig"] = {k: np.array(v) for k, v in sg.items()}; kerbdata(R, G, P)
     S["things"] = seaside(A, L, P, se, O, shapely.union_all(br)); S["benches"] = benches(P, L, spine, T, dry, G, solid)
     # lamps: x, y, direction to the street, kind

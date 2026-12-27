@@ -1,7 +1,7 @@
 """Ben Gurion Airport -> public/tiles/airport/{airport.json,ground.bin,flights.bin}: everything src/airport.js draws.
   uv run --no-sync python pipeline/airport.py          (first run reads the OpenStreetMap extract, 40 s; later runs use data/airport/osm.pkl; --osm reads it again)
 Run it again after the city's buildings were rebuilt: `hide` holds their numbers.
-From the map: runways, taxiways, aprons, stands, jet bridges, holding points, terminals, hangars, towers, service roads. Made up: which aircraft stands where, the timetable, light masts, most heights."""
+From the map: runways, taxiways, aprons, stands, jet bridges, holding points, terminals, hangars, towers, service roads. Made up: which aircraft stands where, the timetable, light masts, windsocks, most of the fence, most heights."""
 import os, sys, json, pickle, gzip, math, heapq, random, time
 from pathlib import Path
 import numpy as np, shapely, shapely.ops, shapely.affinity as aff, mapbox_earcut as earcut
@@ -113,7 +113,7 @@ for i, t, p in D["point"]:
     if t.get("aeroway") != "holding_position": continue
     L = min((g for *_, g in taxi), key=lambda g: g.distance(p))
     if L.distance(p) > 3: continue
-    s = L.project(p); a, b = np.array(L.interpolate(max(s - 1, 0)).coords[0]), np.array(L.interpolate(min(s + 1, L.length)).coords[0]); u = (b - a) / np.hypot(*(b - a)); c = np.array(L.interpolate(s).coords[0]); r = min(RW.values(), key=lambda r: LineString([r["a"], r["b"]]).distance(p)); u = u if (r["a"] + r["u"] * ((c - r["a"]) @ r["u"]) - c) @ u > 0 else -u; v = np.array([-u[1], u[0]]); holds.append((*c, *u))
+    s = L.project(p); a, b = np.array(L.interpolate(max(s - 1, 0)).coords[0]), np.array(L.interpolate(min(s + 1, L.length)).coords[0]); u = (b - a) / np.hypot(*(b - a)); c = np.array(L.interpolate(s).coords[0]); r = min(RW.values(), key=lambda r: LineString([r["a"], r["b"]]).distance(p)); u = u if (r["a"] + r["u"] * ((c - r["a"]) @ r["u"]) - c) @ u > 0 else -u; v = np.array([-u[1], u[0]]); holds.append((*c, *u, r["ref"]))
     for o in (0, .9): YEL.append(stroke([c - v * 11 + u * o, c + v * 11 + u * o], .3))
     for o in (1.8, 2.7): YEL += [stroke([c + v * q + u * o, c + v * (q + .9) + u * o], .3) for q in np.arange(-11, 10.5, 1.8)]
 for ref, g in stands: a, b = np.array(g.coords[-2]), np.array(g.coords[-1]); u = (b - a) / np.hypot(*(b - a)); v = np.array([-u[1], u[0]]); YEL.append(stroke([b - v * 2.5, b + v * 2.5], .4))
@@ -322,12 +322,28 @@ BJ = json.loads((WORK / "buildings.json").read_text(encoding="utf8")); O = shape
 say(len(hide), "generic buildings replaced:", [(BJ[i]["osm"], round(BJ[i]["h"], 1), BJ[i]["name"]) for i in hide][:40])
 # jet bridges: the last piece reaches for the forward door on the left of the aircraft that stands there, or stops short of it
 RAD = dict(narrow=1.98, wide=2.94, jet=1.16, prop=1.36); SILL = dict(narrow=3.35, wide=4.75, jet=1.6, prop=1.5); bridges = []; PL = [(list(TYPES)[p[0]], p[1], -p[3], p[4]) for p in static] + [(q["kind"], *q["K"][q["na"] - 1, [1, 2]], q["K"][q["na"] - 1, 4]) for q in placed]; ndock = 0
-for i, P in jb:
-    P = [tuple(p) for p in P]; P = P[::-1] if term.distance(Point(P[-1])) < term.distance(Point(P[0])) else P; e = P[-1]; best = None; h = 4.2
-    for k, x, y, a in PL:
-        c, s_ = math.cos(a), math.sin(a); T = TYPES[k]; dx = T["base"] + T["front"] - (6.1 if k == "narrow" else 9.2 if k == "wide" else 4); dy = RAD[k] + .15; door = (x + c * dx - s_ * dy, y + s_ * dx + c * dy); d = math.dist(door, e)
-        if k in ("narrow", "wide") and d < 17 and (best is None or d < best[0]): best = (d, door, k, a)
-    if best and (P[-2][0] - best[1][0]) * -math.sin(best[3]) + (P[-2][1] - best[1][1]) * math.cos(best[3]) > 2: P[-1] = best[1]; h = SILL[best[2]]; ndock += 1
+JB = [[tuple(p) for p in P] for _, P in jb]; JB = [P[::-1] if term.distance(Point(P[-1])) < term.distance(Point(P[0])) else P for P in JB]
+def docks():
+    pairs = []
+    for j, P in enumerate(JB): # a bridge can stretch: every door within 33 m that it reaches from the aircraft's left, nearest first, each door once
+        for q, (k, x, y, a) in enumerate(PL):
+            if k not in ("narrow", "wide"): continue
+            c, s_ = math.cos(a), math.sin(a); T = TYPES[k]
+            for m, back in enumerate((6.1,) if k == "narrow" else (9.2, 19.5)): # a wide aircraft has a second door behind the first
+                dx = T["base"] + T["front"] - back; dy = RAD[k] + .15; door = (x + c * dx - s_ * dy, y + s_ * dx + c * dy); d = math.dist(door, P[-1]); side = (P[-2][0] - door[0]) * -s_ + (P[-2][1] - door[1]) * c
+                if d < 33 and side > 2 and math.dist(door, P[-2]) < 48: pairs.append((d + 9 * m, j, q, m, door, k))
+    dock = {}; busy = []
+    for d, j, q, m, door, k in sorted(pairs):
+        if j in dock or any(b[:2] == (q, m) for b in busy): continue
+        L_ = LineString([*JB[j][:-1], door]); t = L_.length; run = shapely.ops.substring(L_, 0, max(t - 1.2, .1)).buffer(1.7); hull = shapely.unary_union([shape(K, X + math.cos(A_) * TYPES[K]["base"], Y + math.sin(A_) * TYPES[K]["base"], A_, .2) for r, (K, X, Y, A_) in enumerate(PL) if r != q and math.hypot(X - door[0], Y - door[1]) < 90])
+        c, s_ = math.cos(PL[q][3]), math.sin(PL[q][3]); T = TYPES[k]; body = LineString([(PL[q][1] - c * T["L"] * .4, PL[q][2] - s_ * T["L"] * .4), (PL[q][1] + c * (T["base"] + T["front"]), PL[q][2] + s_ * (T["base"] + T["front"]))]).buffer(RAD[k] * .8)
+        if run.intersects(hull) or L_.intersects(body) or any(run.intersects(b[2]) for b in busy): continue
+        dock[j] = (door, k); busy.append((q, m, run))
+    return dock
+dock = docks()
+for j, P in enumerate(JB):
+    P = list(P); e = P[-1]; h = 4.2
+    if j in dock: P[-1] = dock[j][0]; h = SILL[dock[j][1]]; ndock += 1
     else:
         near_ = shapely.unary_union([shape(k, x + math.cos(a) * TYPES[k]["base"], y + math.sin(a) * TYPES[k]["base"], a, 3) for k, x, y, a in PL if math.hypot(x - e[0], y - e[1]) < 80]); v = np.array(P[-1]) - P[-2]; l = np.hypot(*v)
         for f in np.arange(1, .3, -.05):
@@ -356,9 +372,24 @@ for g in (tb.geoms if hasattr(tb, "geoms") else [tb]):
 net = shapely.unary_union([g for *_, g in taxi]); net = shapely.ops.linemerge(net) if net.geom_type != "LineString" else net
 for g in getattr(net, "geoms", [net]):
     for s in np.arange(8, g.length, 24): q = g.interpolate(s); rwy.distance(q) > 1 and add((q.x, q.y), 6, .1)
-for x, y, ux, uy in holds: [add((x - uy * t, y + ux * t), 7, .4, math.atan2(-uy, -ux)) for t in (-13, 13)]
+for x, y, ux, uy, _ in holds: [add((x - uy * t, y + ux * t), 7, .4, math.atan2(-uy, -ux)) for t in (-13, 13)]
 (OUT / "lights.bin").write_bytes(gzip.compress(np.array(LT, "<f4").tobytes(), 9, mtime=0)); papi = []
 for r in RW.values():
     for e in (0, 1): thr = r["da"] if not e else r["L"] - r["db"]; dr = 1 if not e else -1; q = [rpt(r, thr + dr * 330, (r["w"] / 2 + 15 + i * 9) * dr) for i in range(4)]; papi.append(dict(p=[[round(a[0], 2), round(float(H(*a)) + .8, 2), round(-a[1], 2)] for a in q], d=[round(float(-r["u"][0] * dr), 4), round(float(r["u"][1] * dr), 4)]))
-js = dict(x0=X0, z0=-Y1, cell=CELL, nx=F.shape[1], ny=F.shape[0], m8=[nx, ny], n=[len(GV), len(GI), len(PV), len(PI)], runways=[dict(ref=r["ref"], a=[round(r["a"][0], 2), round(-r["a"][1], 2)], u=[round(float(r["u"][0]), 6), round(-float(r["u"][1]), 6)], L=round(r["L"], 1), w=r["w"], da=round(r["da"], 1), db=round(r["db"], 1)) for r in RW.values()], P=P_, types=TYPES, flights=J, parked=static, buildings=bl, hangars=han, bridges=bridges, masts=[[round(x, 1), round(float(H(x, y)) if cover.contains(Point(x, y)) else float(G([x], [y])[0]), 2), round(-y, 1)] for x, y in masts], papi=papi, hide=hide)
+# fence: the mapped pieces near the field, and along the rest of its edge an assumed one; open where a building or pavement closes the line
+def fencing():
+    solid_ = shapely.unary_union([others, term, BLD[95030829]]).buffer(1.5); no = shapely.unary_union([solid_, pave.buffer(3), roads.buffer(1.5), land.buffer(2)]); own = [g if g.geom_type == "LineString" else LineString(g.exterior) for k in ("line", "area") for i, t, g in D[k] if t.get("barrier") == "fence" and g.geom_type in ("LineString", "Polygon") and g.intersects(aero.buffer(60))]
+    own = shapely.unary_union(own); edge_ = shapely.unary_union([cover.buffer(-3).simplify(1.2).boundary]).difference(own.buffer(45)); L_ = [g for q in (own.difference(shapely.unary_union([solid_, pave, roads.buffer(1), land])), edge_.difference(no)) for g in shapely.get_parts(shapely.line_merge(q)) if g.geom_type == "LineString" and g.length > 12]; out = []
+    for g in L_:
+        g = g.segmentize(12); xy = np.array(g.coords); ins = shapely.contains_xy(cover, *xy.T); y = np.where(ins, H(xy[:, 0], xy[:, 1]), G(xy[:, 0], xy[:, 1])); out.append([[round(float(a), 1), round(float(h_), 2), round(-float(b), 1)] for (a, b), h_ in zip(xy, y)])
+    return out
+fence = fencing(); say("fence", len(fence), "pieces", round(sum(math.dist(a, b) for f in fence for a, b in zip(f, f[1:]))), "m")
+socks = [[float(v) for v in (q[0], H(*q), -q[1])] for r in RW.values() for q in (rpt(r, r["da"] + 330, 78), rpt(r, r["L"] - r["db"] - 330, -78)) if cover.contains(Point(q)) and not pave.buffer(6).contains(Point(q))]; signs = []
+for cx, cy, ux, uy, ref in holds:
+    for sd in (1, -1):
+        for off in (15, 18, 22, 27):
+            q = (cx - uy * off * sd, cy + ux * off * sd)
+            if cover.contains(Point(q)) and not shapely.unary_union([taxiP, rwy]).buffer(1.5).contains(Point(q)): signs.append([round(q[0], 1), round(float(H(*q)), 2), round(-q[1], 1), round(math.atan2(uy, ux), 3), ref.replace("/", "-")]); break
+say(len(socks), "windsocks", len(signs), "signs")
+js = dict(fence=fence, socks=socks, signs=signs, x0=X0, z0=-Y1, cell=CELL, nx=F.shape[1], ny=F.shape[0], m8=[nx, ny], n=[len(GV), len(GI), len(PV), len(PI)], runways=[dict(ref=r["ref"], a=[round(r["a"][0], 2), round(-r["a"][1], 2)], u=[round(float(r["u"][0]), 6), round(-float(r["u"][1]), 6)], L=round(r["L"], 1), w=r["w"], da=round(r["da"], 1), db=round(r["db"], 1)) for r in RW.values()], P=P_, types=TYPES, flights=J, parked=static, buildings=bl, hangars=han, bridges=bridges, masts=[[round(x, 1), round(float(H(x, y)) if cover.contains(Point(x, y)) else float(G([x], [y])[0]), 2), round(-y, 1)] for x, y in masts], papi=papi, hide=hide)
 (OUT / "airport.json").write_text(json.dumps(js, separators=(",", ":"), ensure_ascii=False), encoding="utf8"); say("written:", ", ".join(f"{f.name} {f.stat().st_size // 1024} KB" for f in OUT.iterdir()), "|", len(LT), "lights,", len(han), "hangars")

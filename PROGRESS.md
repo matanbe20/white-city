@@ -153,7 +153,14 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Parked cars keep clear of the metres before and after a tight bend, where a turning car swings wide (about 6,000 of 538,000 taken out). Both touches of the autopilot were there.
 - Two buildings beyond the southern edge of the map tiles are left out.
 - Checks, local build: accuracy and street tests 0 failures; autopilot 43 km: 0 stuck, 0 touches, 3 jolts at (5097,-1173), (-491,4532), (3247,839), one more than the test allows in its first half (the ground there did not change); the bus test failed once (3.3 % of the time off the line, limit 3 %) and passed three repeats. Fast flight at 1440p on an RTX 5080: worst frame 35 to 39 ms (56 to 98 before), 99 % under 28 ms (41 to 46 before; that run had other work beside it); views 3.7 to 8.3 ms; first picture 7.4 s, 109 MB; memory growth 1.00. Public build: street test 0 failures, accuracy the 3 known ones.
-- Still plain: courts have no lines, nets or fences, and hotel pools no terrace or edge.
+- Still plain then: courts had no lines, nets or fences (lines and nets: milestone 21), and hotel pools no terrace or edge.
+
+## Milestone 21: airport fence and signs, sports courts, addresses
+- Airport: a fence round the field (29 km in pieces, part mapped, the rest along the mapped edge of the airfield), six windsocks, 70 red runway signs at the mapped holding points. 20 of 35 jet bridges now meet an aircraft's door. Runway lights no longer swell into white balls close by.
+- Sports: 829 courts and pitches in the Tel Aviv area have lines, nets, hoops and goals (312 tennis, 336 basketball, 181 football). How many courts lie in one mapped outline is worked out from its size. Pitches without a sport on the map stay bare. Jerusalem got 201 as well. No fences round them: only 7 are mapped.
+- Search: where the map holds several points for one address, the one at a building now wins (50 Dizengoff had no building on the public page). Addresses without a building: 2,012 -> 1,568 here, 2,358 -> 1,754 in the public build.
+- Checks: page tests 68, `tests/world.mjs` 19, airport test 11, accuracy, `tests/jerusalem.py`: no failures; the public build keeps its three known ones. Twelve viewpoints 4.5 to 8.4 ms at 1440p on an RTX 5080 (far above mid-range); memory does not grow.
+- The whole page test takes about 150 s. A shorter time limit kills Chrome and looks like "Target crashed": run it in parts (`node tests/ui.mjs tour`).
 
 ## Milestone 20: Ben Gurion Airport, Mamilla, the stations and the plaza's walls
 - Ben Gurion Airport between the two cities: three runways with their markings and lights, taxiways, Terminal 3 with its concourses, Terminal 1, the control tower, hangars, 66 standing aircraft and 14 that land, taxi, park and take off again. In the search with a viewpoint. `pipeline/airport.py` must run after every rebuild of Tel Aviv's buildings; `tools/build_open.sh` does it for the public version.
@@ -181,6 +188,6 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-Lines, nets and fences on courts and terraces round pools; footbridge ends in the air (28 places in the detailed cities, listed by position in the count of milestone 18), the two alleys in Kerem HaTeimanim, what is left of single slow frames when flying fast.
+Terraces round pools; footbridge ends in the air (28 places in the detailed cities, listed by position in the count of milestone 18), the two alleys in Kerem HaTeimanim, what is left of single slow frames when flying fast.
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.
