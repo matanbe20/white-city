@@ -155,6 +155,14 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Checks, local build: accuracy and street tests 0 failures; autopilot 43 km: 0 stuck, 0 touches, 3 jolts at (5097,-1173), (-491,4532), (3247,839), one more than the test allows in its first half (the ground there did not change); the bus test failed once (3.3 % of the time off the line, limit 3 %) and passed three repeats. Fast flight at 1440p on an RTX 5080: worst frame 35 to 39 ms (56 to 98 before), 99 % under 28 ms (41 to 46 before; that run had other work beside it); views 3.7 to 8.3 ms; first picture 7.4 s, 109 MB; memory growth 1.00. Public build: street test 0 failures, accuracy the 3 known ones.
 - Still plain: courts have no lines, nets or fences, and hotel pools no terrace or edge.
 
+## Milestone 20: Ben Gurion Airport, Mamilla, the stations and the plaza's walls
+- Ben Gurion Airport between the two cities: three runways with their markings and lights, taxiways, Terminal 3 with its concourses, Terminal 1, the control tower, hangars, 66 standing aircraft and 14 that land, taxi, park and take off again. In the search with a viewpoint. `pipeline/airport.py` must run after every rebuild of Tel Aviv's buildings; `tools/build_open.sh` does it for the public version.
+- The height model held Terminal 3 and its car parks as hills of up to 17 m, which buried the lower half of its front; they are taken off (`terminal` in `pipeline/roads.py`).
+- Western Wall plaza: a retaining wall with two flights of steps in place of the steep bank. Mamilla: an open street between its shops under a curved canopy. Central bus station and Navon railway station.
+- Ground heights every metre beside walls and steps: people no longer walk halfway up a wall.
+- Checks: `tests/airport.mjs` 11, `tests/world.mjs` 19, page tests 67, traffic 37, driving 14, `tests/jerusalem.py`: no failures. Jerusalem's street test: the same five known failures. The airport adds 11 of 856 draw calls in Tel Aviv, and 58 with 1.4 M triangles over its aprons (RTX 5080, far above a mid-range card).
+- Publishing: GitHub Pages stops after ten minutes and could not take 500 MB of changed files at once. Batches of about 130 files take a minute or two each. A commit that has timed out seems to stay stuck: the same content as a new commit went through in three minutes.
+
 ## Milestone 19: Jerusalem
 - A second city in the same world, at its real place and height, 55 km from Tel Aviv, with the real country between them (terrain and satellite colours). No switch: fly there by hand, or search for a place in either city and the camera flies over (26 s, can be skipped).
 - Old City: walls and gates, Temple Mount, Western Wall and plaza, Holy Sepulchre, Hurva, Tower of David, the churches on the Mount of Olives with its graves, 1,200 lanterns, vaulted souks with goods and lamps. New city: light rail on Jaffa Street, Chords Bridge, Knesset and its forecourt, Supreme Court, National Library, Shrine of the Book, Mahane Yehuda, YMCA, Belz, the parks and squares, Yad Vashem, the zoo, Ein Kerem. 23 famous places have a viewpoint of their own, and most a card with what is known of them.
@@ -162,7 +170,7 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Found by the autopilot: the driving code ignored the base height of Jerusalem's ground tiles, so every tile border was an invisible wall and grass grew underground. Side streets now leave a street at its level.
 - The credits fold away behind "All sources".
 - Checks: `tests/world.mjs` 19, `tests/jerusalem.py`, page tests 67, traffic 37, driving 14, parks 36: no failures. Tel Aviv was rebuilt: of 1,333 files only the lamp map and the list of files differed, then the edge of the sea was corrected. Views in Jerusalem 6.2 to 7.7 ms at 1440p on an RTX 5080 (far above a mid-range card), first picture 7.6 s and 98 MB, worst hitch after the first round 43 ms, no memory growth. The public build passes the same flight test; it is 495 MB.
-- Not good yet: Jerusalem's steepest lanes (see README), the west side of the plaza, ordinary blocks where Mamilla's arcades and the bus station stand.
+- Not good yet: Jerusalem's steepest lanes (see README).
 
 ## Known problems
 - Positions of the masts along railway and tram are not mapped: they follow the usual spacing (48 m, less in bends). Which house in Herzliya's high-tech district is glass and which is stone is a guess, except the three modelled ones.

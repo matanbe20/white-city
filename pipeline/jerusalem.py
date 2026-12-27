@@ -10,9 +10,21 @@ ESPLANADE, PLATFORM, SQUARE = 738.0 - B0, 742.0 - B0, 721.0 - B0   # the esplana
 def shelf(z, m, v, r):
     """level inside m, but the last metres before its edge belong to the ground outside: the step is hidden behind the wall that is drawn there (src/jerusalem.js), instead of a slope leaning on it"""
     core = nd.distance_transform_edt(m) * r > 4.9; j, i = nd.distance_transform_edt(m, return_distances=False, return_indices=True); out = z[j, i]; return np.where(core, v, np.where(m, out, z))
+STAIRS = [([(-141.4, -216.5), (-147.3, -217.6), (-152.9, -218.7), (-166.7, -221.4)], 3.6), ([(-127.2, -293.4), (-131.1, -298.5), (-134.1, -302.0), (-132.7, -310.1), (-135.9, -310.9)], 2.6)]   # the ways up from the plaza to the Jewish Quarter: mapped lines, assumed widths
+def bank(f, x, y):
+    """west and north of the plaza the ground stands behind a wall, with two flights of steps cut into it"""
+    c = cuts(); z = np.array(f(x, y), "f8"); X, Y = np.broadcast_arrays(np.asarray(x, "f8"), np.asarray(y, "f8")); x0, y0, x1, y1 = c["pw"].bounds; k = (X > x0 - 40) & (X < x1 + 12) & (Y > y0 - 16) & (Y < y1 + 12)
+    if not k.any(): return z
+    P = shapely.points(X[k], Y[k]); w = z[k]; p, q0 = c["p"], c["pw"]; d = shapely.distance(q0, P); i = np.flatnonzero((d < 9) & ~shapely.contains(p, P) & (d < shapely.distance(c["prest"], P) + 1e-6))
+    if len(i): q = shapely.get_coordinates(shapely.shortest_line(q0, P[i])).reshape(-1, 2, 2); v = q[:, 1] - q[:, 0]; o = q[:, 0] + v / np.maximum(d[i], 1e-6)[:, None] * 8.5; top = np.maximum(np.asarray(f(o[:, 0], o[:, 1])), w[i]); g = np.clip((d[i] - 3) / 5.5, 0, 1); w[i] = np.where(d[i] < .25, SQUARE, top * (1 - g) + w[i] * g)
+    i = np.flatnonzero(shapely.contains(p, P) & (d < 9)); w[i] = SQUARE
+    for l, a, e in c["st"]:
+        i = np.flatnonzero(shapely.contains(a, P))
+        if len(i): e1 = float(np.asarray(f(np.array([e[0]]), np.array([e[1]])))[0]); w[i] = SQUARE + (e1 - SQUARE) * shapely.line_locate_point(l, P[i], normalized=True)
+    z[k] = w; return z
 def step(f, x, y):
     """f(x, y), but with the terraces' edges as sharp as the walls that are drawn there: outside level until 2.35 m behind the wall, the terrace from 4.85 m on"""
-    z = np.array(f(x, y), "f8"); X, Y = np.broadcast_arrays(np.asarray(x, "f8"), np.asarray(y, "f8")); c = cuts()
+    z = bank(f, x, y); X, Y = np.broadcast_arrays(np.asarray(x, "f8"), np.asarray(y, "f8")); c = cuts()
     for g, high in ((c["m"], ESPLANADE), (c["u"], PLATFORM)):
         x0, y0, x1, y1 = g.bounds; k = (X > x0) & (X < x1) & (Y > y0) & (Y < y1)
         if not k.any(): continue
@@ -65,7 +77,12 @@ def cuts():
     """lines along which the ground is cut into pieces, so that no triangle spans the terrace's wall"""
     if not _c:
         A, at = _at(); m = max(polys(A.g[at[MOUNT]]), key=lambda q: q.area); u = A.g[at[UPPER]]; _c["edge"] = shapely.union_all([m.boundary, u.boundary]); _c["r"] = [shapely.Polygon(m.exterior).buffer(o) for o in (-.1, -2.3, -5.)] + [u.buffer(o) for o in (-.1, -2.3, -5.)]; _c["m"], _c["u"] = shapely.Polygon(m.exterior), u
-        for g in (*_c["r"], _c["m"], _c["u"]): shapely.prepare(g)
+        p = max(polys(A.g[at[PLAZA]]), key=lambda q: q.area); e = p.exterior; cut = lambda q: e.project(shapely.Point(q)); s = shapely.segmentize(e, 1.); on = np.array([shapely.Point(q) for q in s.coords[:-1]]); xy = np.array(s.coords[:-1]); west = (xy[:, 0] < -106.5) | (xy[:, 1] > -210) & (xy[:, 0] < -83)   # the walled part of its edge: west and north
+        seg = np.array([shapely.LineString([a, b]) for a, b in zip(xy, np.roll(xy, -1, 0))]); two = west & np.roll(west, -1); _c["p"], _c["pw"], _c["prest"] = p, shapely.line_merge(shapely.union_all(seg[two])), shapely.union_all(seg[~two])
+        _c["st"] = [(l := shapely.LineString(q), l.buffer(w / 2, cap_style="flat", join_style="mitre"), q[-1]) for q, w in STAIRS]; _c["edge"] = shapely.union_all([_c["edge"], _c["pw"], *[a.boundary for _, a, _ in _c["st"]]]); _c["r"] += [p, p.buffer(.3)] + [a for _, a, _ in _c["st"]]
+        way = [g for k, g in zip(layer("line").id, layer("line").g) if int(k) == 29256018]
+        if way and 900158063849 in at: _c["edge"] = shapely.union_all([_c["edge"], shapely.intersection(way[0].buffer(6), shapely.union_all([A.g[at[k]] for k in (158063849, 900158063849)]).convex_hull).boundary])   # small pieces of ground along the shops of Mamilla
+        for g in (*_c["r"], _c["m"], _c["u"], _c["pw"], _c["prest"]): shapely.prepare(g)
     return _c
 def terrace(B):
     """houses on the esplanade are low; the atlas mixes them up with the walls below"""
@@ -85,11 +102,14 @@ def ground(a, x0, y1, r=2):
     R = pickle.load(open(WORK / "roads.pkl", "rb")); st = ras([shapely.buffer(shapely.linestrings(q["xyz"][:, :2]), q["w"] / 2 + 2) for q in R if q["k"] >= 1 and not q["br"] and len(q["xyz"]) > 1]); keep = np.clip(nd.distance_transform_edt(~st) * r / 14, 0, 1)
     low = np.minimum(z, foot + np.maximum(d - 22, 0) * .6); t = np.clip(1 - (d - 24) / 40, 0, 1) * keep; z = z + (low - z) * np.where(d > 0, t, 0)
     dp = nd.distance_transform_edt(~pl) * r; k = np.clip(1 - dp / 7, 0, 1); z = np.where(inn, z, z + (SQUARE - z) * k); z = shelf(shelf(z, inn, ESPLANADE, r), up, PLATFORM, r); a[s] = z
+    s = [g for k, g in zip(layer("line").id, layer("line").g) if int(k) == 29256018]
+    if s:   # the street of Mamilla lies level between its shops, though the hill falls across it
+        g = s[0]; X0, Y0, X1, Y1 = g.buffer(14).bounds; j0, j1, i0, i1 = int((X0 - x0) / r), int((X1 - x0) / r), int((y1 - Y1) / r), int((y1 - Y0) / r); w = a[i0:i1, j0:j1]; X, Y = np.meshgrid(x0 + np.arange(j0, j1) * r, y1 - np.arange(i0, i1) * r); P = shapely.points(X, Y); d = shapely.distance(g, P); D = np.arange(0, g.length, 2.); c = shapely.get_coordinates(shapely.line_interpolate_point(g, D)); zl = nd.uniform_filter1d(a[np.round((y1 - c[:, 1]) / r).astype(int), np.round((c[:, 0] - x0) / r).astype(int)].astype("f8"), 15, mode="nearest"); lv = np.interp(shapely.line_locate_point(g, P), D, zl); t = np.clip((d - 8.3) / 4, 0, 1); near = shapely.distance(shapely.union_all([A.g[at[k]] for k in (158063849, 900158063849, 21816834) if k in at]), P); t = np.maximum(t, np.clip((near - 6) / 8, 0, 1)); a[i0:i1, j0:j1] = lv * (1 - t) + w * t
     print("Temple Mount levelled", round(m.area / 1e4, 1), "ha, platform", round(A.g[at[UPPER]].area / 1e4, 1), "ha, plaza", round(A.g[at[PLAZA]].area / 1e4, 2), "ha"); return a
 # name in src/jerusalem*.js: outlines of the map it is drawn from. Everything that stands inside them is replaced
 SITES = dict(domerock=[4709536], aqsa=[280309331], ascdome=[137729566], sepulchre=[1022672085], hurva=[45081545], dormition=[3925223], citadel=[136164], redeemer=[29268902], allnations=[137729554], magdalene=[280347366], saviour=[106249447], christchurch=[126755060], stanne=[126864879], ascension=[156839219], voznesensky=[192383786], gallicantu=[376137590], flevit=[280345343], absalom=[137729556], notredame=[55496091],
-    knesset=[551414758], court=[7116646], library=[1056806872], shrine=[136009915], binyanei=[92671534], cbs=[119441769], navon=[5963179], greatsyn=[119441045], ymca=[44169052], kingdavid=[38548747], trinity=[29881867], generali=[155220501], cityhall=[4709578], belz=[156059468], market=[44123755], teddy=[13419132, 36273995], arena=[277019172], tolerance=[1005788918], holylandtower=[183055405], bankisrael=[684093608], augusta=[5377902], davidson=[414843107], goldengate=[291836693])
-KEEP = {"citadel", "market", "arena", "cbs", "holylandtower", "davidson", "bankisrael", "notredame", "tolerance", "cityhall", "kingdavid", "ymca", "augusta"}   # stays as the block it is; the model only adds to it
+    knesset=[551414758], court=[7116646], library=[1056806872], shrine=[136009915], binyanei=[92671534], mamilla=[158063849, 900158063849, 21816834], cbs=[119441769], navon=[5963179], greatsyn=[119441045], ymca=[44169052], kingdavid=[38548747], trinity=[29881867], generali=[155220501], cityhall=[4709578], belz=[156059468], market=[44123755], teddy=[13419132, 36273995], arena=[277019172], tolerance=[1005788918], holylandtower=[183055405], bankisrael=[684093608], augusta=[5377902], davidson=[414843107], goldengate=[291836693])
+KEEP = {"citadel", "market", "arena", "holylandtower", "davidson", "bankisrael", "notredame", "tolerance", "cityhall", "kingdavid", "ymca", "augusta"}   # stays as the block it is; the model only adds to it
 SPOTS = dict(windmill=343653197, rehaviamill=1686243685, menorah=712772918, davidka=2925280014)
 GATES = dict(jaffa=(561157424, 0), newgate=(561085431, 0), damascus=(616186088, 1), herod=(291746174, 1), lions=(288395731, 1), dung=(29944308, 0), zion=(5003920348, 0), tanners=(5003920349, 0))
 WALLS = (137726904, 391433907, 391433911, 391433919, 511655205, 511655207, 137726908, 1080613976)
@@ -121,6 +141,25 @@ def model(Z, O, by, A):
         b = shapely.minimum_rotated_rectangle(O[j]); e = shapely.get_coordinates(b); w = sorted((math.dist(e[0], e[1]), math.dist(e[1], e[2])))
         if w[0] < 4.2 and w[1] > 2.2 * w[0] and int(j) not in hide: hide.append(int(j))
     out["mount"] = dict(ring=[], x=60, z=70, g=ESPLANADE, up=PLATFORM, sq=SQUARE, h=0, hide=hide, edge=[[round(float(x), 2), round(float(-y), 2), round(float(v), 2)] for (x, y), v in zip(c, zo)], plat=ring(L.g[at[UPPER]]), gates=[[round(L.g[at[k]].centroid.x, 2), round(-L.g[at[k]].centroid.y, 2)] for k in (291836677, 291836685, 291836687, 291836688, 291836689, 291836690, 291836695, 291836716, 620130982) if k in at], west=ring(L.g[at[WWALL]]), plaza=ring(L.g[at[PLAZA]]))
+    # the walls round the plaza and beside its stairs: x, z, foot, top
+    c = cuts(); runs = []; free = shapely.union_all([a for _, a, _ in c["st"]])
+    for g in shapely.get_parts(shapely.difference(c["pw"], free.buffer(.05))):
+        if g.length < 1: continue
+        q = shapely.get_coordinates(shapely.segmentize(g, 2.5));
+        e = []
+        for p in q: a = shapely.Point(p).buffer(1.1).difference(c["p"].buffer(.5)).difference(free); o = a.representative_point() if not a.is_empty else shapely.Point(p); e.append([round(float(p[0]), 2), round(float(-p[1]), 2), SQUARE, z1(o.x, o.y)])
+        runs.append(e)
+    for l, a, _ in c["st"]:
+        for s in (1, -1):
+            for g in shapely.get_parts(shapely.difference(l.offset_curve(s * (a.area / l.length / 2 + .12)), c["p"])):
+                if g.length < 1: continue
+                e = []
+                for p in shapely.get_coordinates(shapely.segmentize(g, 1.5)): v = shapely.Point(p); t = l.interpolate(l.project(v)); o = np.array([p[0] - t.x, p[1] - t.y]); o = p + o / (np.hypot(*o) + 1e-9) * .7; e.append([round(float(p[0]), 2), round(float(-p[1]), 2), z1(t.x, t.y), z1(*o)])
+                h = [p[3] for p in e]; [p.__setitem__(3, round(max(h[max(0, n - 1):n + 2]) if p[3] < p[2] + .3 else float(np.median(h[max(0, n - 2):n + 3])), 2)) for n, p in enumerate(e)]; runs.append(e)
+    out["plazawall"] = dict(ring=[], x=-135, z=250, g=SQUARE, h=0, hide=[], runs=runs); print("walls round the plaza", [len(r) for r in runs], "highest", round(max(q[3] - q[2] for r in runs for q in r), 1))
+    way = [g for k, g in zip(W.id, W.g) if int(k) == 29256018]
+    if way and "mamilla" in out:
+        g = way[0]; e = shapely.union_all([L.g[at[k]] for k in (158063849, 900158063849)]).convex_hull; D = np.arange(0, g.length, 3.); c = shapely.get_coordinates(shapely.line_interpolate_point(g, D)); t = np.gradient(c, axis=0); t /= np.hypot(*t.T)[:, None]; y = Z(*c.T); hall = shapely.contains_xy(e.buffer(-2), *c.T); out["mamilla"]["line"] = [[round(float(v), 2) for v in (p[0], -p[1], h, q[0], -q[1])] for p, q, h, o in zip(c, t, y, hall) if o]; out["mamilla"]["w"] = 5.2; print("Mamilla", len(out["mamilla"]["line"]), "steps of 3 m, street", y[hall].min().round(1), y[hall].max().round(1), "tops", out["mamilla"]["top"], "station", out["cbs"]["top"], out["cbs"]["lo"], out["cbs"]["hi"])
     out["souks"] = souks(W, Z, O, T, shapely.Polygon(m.exterior), L.g[at[CITY]])
     # Mahane Yehuda: a place for a stall every few metres, with the room there is on either side
     M = {263066823: 1, 263064567: 0, 44088311: 0, 44088313: 0, 44088320: 0, 44360331: 0, 44360344: 0, 263066467: 0, 366318541: 1}; U = {k: g for i, g in enumerate(W.g) if (k := int(W.id[i])) in M}; U[366318541] = shapely.LineString([(-2098., 702.), (-2101., 735.), (-2104.5, 775.)]); st = []

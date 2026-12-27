@@ -20,7 +20,7 @@ function pack(file, far) {
   };
   if (A.bpos) mesh('bi', [['bpos', 4], ['bnor', 4], ['buv', 4]], A.bidx, 'bpos', [1 / 64, 1 / 64, 1 / 64], far ? [] : [['bi1', 1.5, .3, ['ErrorAbsolute', 'Prune']]]);
   if (A.gpos) mesh('gi', [['gpos', 4]], A.gidx, 'gpos', [1 / 64, 1 / 128, 1 / 64], [['gi1', 1.0, .2, ['ErrorAbsolute', 'LockBorder', 'Prune']]]);
-  for (const k of ['det', 'props', 'trees', 'lamps', 'sig', 'dem']) if (A[k]?.length) add(k, bytes(A[k]), { n: A[k].length, c: meta.a[k][1] });
+  for (const k of ['det', 'props', 'trees', 'lamps', 'sig', 'dem', 'fin']) if (A[k]?.length) add(k, bytes(A[k]), { n: A[k].length, c: meta.a[k][1] });
   const h = new TextEncoder().encode(JSON.stringify(H)), pad = (4 - h.length % 4) % 4, head = new Uint8Array(4 + h.length + pad).fill(32); new DataView(head.buffer).setUint32(0, h.length + pad, true); head.set(h, 4);
   const buf = Buffer.concat([head, ...chunks]); if (far) return buf; const gz = zlib.gzipSync(buf, { level: 7 }); fs.writeFileSync(path.join(OUT, `${meta.i}_${meta.j}.bin`), gz);
   return { k: [meta.i, meta.j], top: meta.top ?? 0, size: gz.length, mem: buf.length, t0: (H.b.bi0?.n ?? 0) / 3, t1: (H.b.bi1?.n ?? 0) / 3, g0: (H.b.gi0?.n ?? 0) / 3, g1: (H.b.gi1?.n ?? 0) / 3 };

@@ -30,7 +30,7 @@ export class Tiles {
       const Y = 32767 / 128, gb = h.gb || 0; G.boundingBox = new THREE.Box3(new THREE.Vector3(-256 / K, (h.lo - gb) / Y, -256 / K), new THREE.Vector3(256 / K, (h.hi - gb) / Y, 256 / K)); G.boundingSphere = G.boundingBox.getBoundingSphere(new THREE.Sphere());
       const m = new THREE.Mesh(G, this.mats.ground); m.scale.set(K, Y, K); m.position.set(h.c[0], gb, h.c[1]); m.receiveShadow = true; m.name = 'g'; g.add(m); t.sw.push([m, a, b]); t.geo.push(G); t.gm = m;
     }
-    t.dem = new Float32Array(o.dem);
+    t.dem = new Float32Array(o.dem); t.fin = null; if (o.fin) { const F = new Float32Array(o.fin); t.fin = new Map(); for (let k = 0; k < F.length; k += 82) t.fin.set(F[k], F.subarray(k + 1, k + 82)); } // walls: heights every metre
     for (const f of this.hooks) f(t, h, o, g);
     const late = this.wait.get(t.key); if (late) { this.wait.delete(t.key); for (const w of late) if (this.T.get(w.by)?.dem) w.f(); }
     g.updateMatrixWorld(true); g.traverse(m => { m.matrixAutoUpdate = false; }); t.lod = -1; this.scene.add(g); this.done++;
@@ -39,6 +39,6 @@ export class Tiles {
   // runs f now, or as soon as the ground at x, z is loaded; forgotten when tile `by` goes first
   whenKnown(x, z, by, f) { if (this.known(x, z)) return f(); const k = Math.floor(x / SZ) + '_' + Math.floor(-z / SZ); (this.wait.get(k) || this.wait.set(k, []).get(k)).push({ by, f }); }
   at(x, z) { const t = this.T.get(Math.floor(x / SZ) + '_' + Math.floor(-z / SZ)); return !!t?.dem && !!t.gm; }
-  height(x, z) { const t = this.T.get(Math.floor(x / SZ) + '_' + Math.floor(-z / SZ)); if (!t?.dem) return (!t || this.dir) && this.land ? this.land(x, z) : 14; const u = (x - t.cx + 256) / 8, v = (z - t.cz + 256) / 8, i = Math.min(63, Math.max(0, u | 0)), j = Math.min(63, Math.max(0, v | 0)), a = u - i, b = v - j, D = t.dem, k = j * 65 + i; return (D[k] * (1 - a) + D[k + 1] * a) * (1 - b) + (D[k + 65] * (1 - a) + D[k + 66] * a) * b; }
+  height(x, z) { const t = this.T.get(Math.floor(x / SZ) + '_' + Math.floor(-z / SZ)); if (!t?.dem) return (!t || this.dir) && this.land ? this.land(x, z) : 14; const u = (x - t.cx + 256) / 8, v = (z - t.cz + 256) / 8, i = Math.min(63, Math.max(0, u | 0)), j = Math.min(63, Math.max(0, v | 0)), a = u - i, b = v - j, D = t.dem, k = j * 65 + i, f = t.fin?.get(j * 64 + i); if (f) { const p = Math.min(1, Math.max(0, a)) * 8, q = Math.min(1, Math.max(0, b)) * 8, m = Math.min(7, p | 0), n = Math.min(7, q | 0), c = n * 9 + m, s = p - m, r = q - n; return (f[c] * (1 - s) + f[c + 1] * s) * (1 - r) + (f[c + 9] * (1 - s) + f[c + 10] * s) * r; } return (D[k] * (1 - a) + D[k + 1] * a) * (1 - b) + (D[k + 65] * (1 - a) + D[k + 66] * a) * b; }
   drop(t) { this.scene.remove(t.g); t.g.traverse(m => { if (m.isInstancedMesh) m.dispose(); else if (m.isMesh) m.dispatchEvent({ type: 'dispose' }); }); /* the renderer drops its per-mesh records only on this event */ t.dem = null; for (const [k, L] of this.wait) { const l = L.filter(w => w.by !== t.key); if (l.length) this.wait.set(k, l); else this.wait.delete(k); } for (const G of t.geo) G.dispose(); t.onDrop?.(); t.onDrop = null; this.bytes -= t.bytes; t.g = t.h = t.bm = t.gm = null; t.sw = t.geo = []; t.st = 0; t.lod = -1; this.done--; }
 }

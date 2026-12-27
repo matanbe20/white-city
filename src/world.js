@@ -1,7 +1,7 @@
 // One world with two cities at their true places: Tel Aviv by the sea, and Jerusalem 55 km away and up in the hills. Coordinates on the graphics card are only fine enough near zero, so each city
 // has its own origin. Halfway between them, in the air, the origin moves from one to the other: the camera and everything far away keep their places, and only the maps and the tiles of the city ahead come in.
 import * as THREE from 'three/webgpu'; import { BASE, U } from './env.js'; import { facadeMaterial, buildingTable } from './facade.js'; import { loadSVF, useSVF } from './sky_occ.js'; import { loadMirror, useMirror } from './mirror.js'; import { Landmarks } from './landmarks.js';
-import { Tiles } from './tiles.js'; import { Far } from './far.js'; import { lampPoints } from './night.js'; import { Trains } from './trains.js'; import { Wires } from './wires.js'; import { Stops } from './stops.js'; import { Country } from './country.js';
+import { Tiles } from './tiles.js'; import { Airport } from './airport.js'; import { Far } from './far.js'; import { lampPoints } from './night.js'; import { Trains } from './trains.js'; import { Wires } from './wires.js'; import { Stops } from './stops.js'; import { Country } from './country.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), S = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // off: the city's zero in Tel Aviv's coordinates (pipeline/config.py SHIFT); mid: about the middle of what is mapped; ll: pipeline/fit_ll.py; hill: no ground is higher; now: the button that sets the clock
 export const CITIES = {
@@ -16,11 +16,12 @@ export class World {
   /** the files of a city that its materials need */
   async fetch(k) {
     const R = this.all[k], [tb, svf, mirror, lm, T] = await Promise.all([fetch(BASE + 'tiles/' + R.dir + 'buildings.bin').then(r => { if (!r.ok) throw new Error(r.url + ' ' + r.status); return r.arrayBuffer(); }), loadSVF(R.dir), loadMirror(R.dir), Landmarks.load(R.dir), Tiles.list(R.dir)]);
+    if (k === 'tlv') { R.airport = await new Airport(R.g).load().catch(e => (console.warn('airport', e), null)); if (R.airport) lm.hide.push(...R.airport.hide); }
     R.table = new Float32Array(tb); R.tex = buildingTable(R.table, lm.hide); Object.assign(R, { svf, mirror, landmarks: lm, T, frame: svf.frame }); return R;
   }
   /** what is made once and then stays: its distance layer, landmarks, lamps, trains */
   async raise(R, tex, tiles, step = async () => { }) {
-    R.landmarks.build(R.g); const far = R.far = new Far(R.g, tiles, facadeMaterial(tex, R.tex, R.stone), R.dir, this.country.t && { ...this.country, off: R.off }); await Promise.all([far.init(), R.landmarks.made]); await step(); await lampPoints(R.g, R.dir); R.trains = new Trains(R.g, R.dir); R.wires = new Wires(R.g, R.dir); R.stops = new Stops(R.g, R.dir);
+    R.landmarks.build(R.g); const far = R.far = new Far(R.g, tiles, facadeMaterial(tex, R.tex, R.stone), R.dir, this.country.t && { ...this.country, off: R.off }); await Promise.all([far.init(), R.landmarks.made]); await step(); await lampPoints(R.g, R.dir); if (R.airport) { R.airport.attach(tiles); R.airport.build(); R.airport.clear(); this.app.airport = R.airport; await step(); } R.trains = new Trains(R.g, R.dir); R.wires = new Wires(R.g, R.dir); R.stops = new Stops(R.g, R.dir);
     const b = far.box, i = Object.keys(this.all).indexOf(R.key); this.country.hole[i].value.set(b.x0 + R.off.x + 90, b.z0 + R.off.z + 90, b.x0 + b.w + R.off.x - 90, b.z0 + b.h + R.off.z - 90); return R;
   }
   /** the other city, while the visitor looks around: without a pause anybody could notice */
@@ -38,7 +39,7 @@ export class World {
   far(R, p) { const o = this.R.off; return Math.hypot(p.x + o.x - R.off.x - R.mid[0], p.z + o.z - R.off.z - R.mid[1]); }
   height(x, z) { const o = this.R.off; return this.country.height(x + o.x, z + o.z) - o.y; }
   update(dt) {
-    const p = this.cam.position, { app } = this, busy = app.go.Q.length > 0; U.dip.value = Math.min(.12, Math.max(0, p.y - this.height(p.x, p.z) - 60) / 42000); U.lift.value *= Math.exp(-dt / 5); if (Math.abs(U.lift.value) < .5) U.lift.value = 0; const here = this.far(this.R, p);
+    this.app.airport?.update(dt, this.cam.position); const p = this.cam.position, { app } = this, busy = app.go.Q.length > 0; U.dip.value = Math.min(.12, Math.max(0, p.y - this.height(p.x, p.z) - 60) / 42000); U.lift.value *= Math.exp(-dt / 5); if (Math.abs(U.lift.value) < .5) U.lift.value = 0; const here = this.far(this.R, p);
     for (const R of Object.values(this.all)) { if (R === this.R) { R.g.visible = true; continue; } const d = this.far(R, p); R.g.visible = busy || d < SEEN; if (app.ready && !R.p && !this.loading && d < NEAR && this.country.j) this.load(R.key).catch(e => console.warn(R.name, e)); if (R.ready && d < here - 2500 && app.ctl.mode === 'fly' && !app.tour?.on) { this.use(R.key); return; } }
   }
   /** a long flight to a point of another city (its own metres) with a view of the country below; onto `then` when it arrives */

@@ -33,7 +33,12 @@ def base_dem():
     out = np.zeros((H, W), "f4"); reproject(a, out, src_transform=tr, src_crs=crs, dst_transform=from_origin(x0 + OX - 1, y1 + OY + 1, 2, 2), dst_crs=CRS, resampling=Resampling.cubic_spline)
     out -= SHIFT[2] if JLM else 0   # heights are counted from the region's own level
     low = no_towers(out, x0, y1); out = (lambda a, *_: a if JLM else dug(a, *_))(low - np.maximum(low - no_roofs(low, x0, y1) - np.maximum(out - low, 0), 0), x0, y1);   # what was taken off for a tower is not taken off again for its roof
-    import tayelet; return tayelet.lift(survey(nd.gaussian_filter(out, 9), x0, y1), x0, y1), x0, y1   # 18 m: the 30 m model carries bumps the size of buildings
+    import tayelet; out = survey(nd.gaussian_filter(out, 9), x0, y1); return tayelet.lift(out if JLM else terminal(out, x0, y1), x0, y1), x0, y1   # 18 m: the 30 m model carries bumps the size of buildings
+def terminal(a, x0, y1, at=(8700, -9080, 9720, -7900)):
+    """The global model holds Terminal 3 of the airport, its concourses and car parks as hills of up to 18 m: take off whatever is narrower than 300 m and stands out of the ground around it."""
+    c0, r1, c1, r0 = int((at[0] - x0) / 2), int((y1 - at[1]) / 2), int((at[2] - x0) / 2), int((y1 - at[3]) / 2); p = a[r0:r1, c0:c1]; q = p[::4, ::4]; y, x = np.ogrid[-19:20, -19:20]; low = nd.grey_opening(q, footprint=x * x + y * y <= 361, mode="nearest")
+    d = nd.gaussian_filter(np.minimum(low + .4 - q, 0), 3); h, w = q.shape; i, j = np.mgrid[0:h, 0:w]; e = np.clip(np.minimum(np.minimum(i, h - 1 - i), np.minimum(j, w - 1 - j)) / 12, 0, 1); d = d * e * e * (3 - 2 * e); i, j = np.mgrid[0:p.shape[0], 0:p.shape[1]].astype("f4") / 4
+    a[r0:r1, c0:c1] = p + nd.map_coordinates(d.astype("f4"), [i, j], order=1, mode="nearest"); print("ground at the airport's terminal lowered by up to", round(-float(d.min()), 1)); return a
 def dug(a, x0, y1, pit=(500, 125, 705, 372)):
     """Rabin Square was a pit with heaps of earth (light rail works) when the satellites passed: stretch the ground between the streets around it"""
     c0, r1, c1, r0 = int((pit[0] - x0) / 2), int((y1 - pit[1]) / 2), int((pit[2] - x0) / 2), int((y1 - pit[3]) / 2); p = a[r0:r1, c0:c1].copy(); s = p.copy(); p[1:-1, 1:-1] = np.median(np.r_[p[0], p[-1], p[:, 0], p[:, -1]])
