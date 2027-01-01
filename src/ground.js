@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, attribute, texture, int, vec2, vec3, vec4, float, floor, fract, mix, step, smoothstep, clamp, max, min, abs, dot, normalize, positionWorld, cameraPosition, cameraViewMatrix, fwidth, varying, property, mx_noise_float, mx_worley_noise_float, exp, dFdx, dFdy, cross, positionView, select, sin, length } from 'three/tsl';
 import { U } from './env.js'; import { skyVis, lampLight } from './sky_occ.js';
-// classes: road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper slabs masonry scrub; from 100 up: painted kerbs, 100 + 8000 x colour + decimetres along the kerb
+// classes: road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper slabs masonry scrub lane poolside; from 100 up: painted kerbs, 100 + 8000 x colour + decimetres along the kerb
 // rings where drops land in puddles
 const ripple = (p, d) => { const one = (s, o) => { const q = p.mul(s).add(o), i = floor(q), h = fract(sin(dot(i, vec2(127.1, 311.7))).mul(43758.5)), f = fract(q).sub(.5).sub(vec2(h, fract(h.mul(57.3))).sub(.5).mul(.4)), a = fract(U.time.mul(1.6).add(h.mul(9))), r = f.length(), x = r.sub(a.mul(.34)); return f.div(max(r, .02)).mul(sin(x.mul(70))).mul(exp(abs(x).mul(-26))).mul(a.oneMinus()); }; const g = one(2.6, 0).add(one(4.1, 7.3)).mul(.10).mul(U.rain).mul(smoothstep(26, 8, d)); return vec3(g.x, 0, g.y); };
 export function groundMaterial(tex) {
@@ -12,6 +12,10 @@ export function groundMaterial(tex) {
     const P = positionWorld, c = cls.round(), n0 = normalize(cross(dFdx(P), dFdy(P))).toVar(); n0.assign(select(dot(n0, cameraPosition.sub(P)).lessThan(0), n0.negate(), n0));
     const n1 = mx_noise_float(P.xz.mul(.09)), n2 = mx_noise_float(P.xz.mul(.9)), n3 = mx_noise_float(P.xz.mul(.021)), bx = vec3(0).toVar(), k = float(0).toVar();
     const lay = (l, s) => { const uv = P.xz.div(s); bx.assign(T('groundnor', uv, l).xyz.mul(2).sub(1)); return T('grounddiff', uv, l).rgb.mul(2); };
+    const basin = lane => { // clear water of a swimming pool: pale tiles below, a net of sunlight on them that wanders, small ripples
+      const t = U.time, q = P.xz.add(vec2(mx_noise_float(vec3(P.xz.mul(1.1), t.mul(.35))), mx_noise_float(vec3(P.zx.mul(1.1), t.mul(.3).add(7)))).mul(.22)), net = v => abs(mx_noise_float(v)).oneMinus().pow(9), far = smoothstep(90, 15, cameraPosition.distance(P)), c = net(vec3(q.mul(1.5), t.mul(.3))).add(net(vec3(q.mul(2.6).add(9), t.mul(.4))).mul(.6)).mul(far).mul(.42);
+      const w = vec2(mx_noise_float(vec3(P.xz.mul(2.3), t.mul(.9))), mx_noise_float(vec3(P.zx.mul(2.3), t.mul(.9).add(5)))); col.assign((lane ? vec3(.018, .075, .13) : vec3(.055, .285, .36)).mul(n2.mul(.10).add(.92).add(lane ? c.mul(.5) : c))); rough.assign(.07); bx.assign(vec3(w.mul(.05).mul(far), 1)); k.assign(1);
+    };
     rough.assign(.9); col.assign(vec3(.3)); k.assign(.6); spec.assign(1);
     If(c.lessThan(.5), () => { // asphalt with patches and tar seams
       const t = lay(0, 3.1), patch = step(.62, mx_noise_float(floor(P.xz.div(vec2(4.3, 7.1))).mul(3.7)).add(.35)); col.assign(vec3(.082, .082, .085).mul(t).mul(n1.mul(.22).add(1)).mul(mix(1, .74, patch)).mul(n3.mul(.2).add(1))); rough.assign(.86);
@@ -27,9 +31,11 @@ export function groundMaterial(tex) {
       .ElseIf(c.lessThan(8.5), () => { col.assign(vec3(.30, .295, .28).mul(lay(2, 2.6))); })
       .ElseIf(c.lessThan(9.5), () => { col.assign(vec3(.30, .29, .27).mul(n1.mul(.2).add(1)).mul(select(n0.y.lessThan(-.6), .32, 1))); }) // the underside of a deck sees little of the sky
       .ElseIf(c.lessThan(10.5), () => { col.assign(vec3(.24, .21, .17).mul(lay(4, 3))); })
-      .ElseIf(c.lessThan(11.5), () => { col.assign(vec3(.05, .28, .36)); rough.assign(.08); k.assign(0); })
+      .ElseIf(c.lessThan(11.5), () => { basin(0); })
       .ElseIf(c.lessThan(12.5), () => { col.assign(vec3(.34, .10, .07)); })
       .ElseIf(c.lessThan(13.5), () => { const el = cameraPosition.sub(P).normalize().y; col.assign(mix(vec3(.018, .032, .026), vec3(.030, .050, .024), smoothstep(.45, .04, el).mul(n2.mul(.35).add(.75)))); spec.assign(mix(.11, .80, smoothstep(.06, .5, el))); rough.assign(.10); k.assign(0); const w = vec2(mx_noise_float(P.xz.mul(1.3).add(U.time.mul(.6))), mx_noise_float(P.xz.mul(1.7).sub(U.time.mul(.5)))); bx.assign(vec3(w.mul(.05), 1)); k.assign(1); })
+      .ElseIf(c.greaterThan(37.5).and(c.lessThan(50)), () => { const q = P.xz.div(.45), g = abs(fract(q).sub(.5)), w = fwidth(q), jn = max(smoothstep(vec2(.5).sub(w).sub(.02), vec2(.5), g).x, smoothstep(vec2(.5).sub(w).sub(.02), vec2(.5), g).y).mul(smoothstep(.6, .15, max(w.x, w.y))); col.assign(vec3(.43, .345, .255).mul(lay(2, 2.4)).mul(n2.mul(.14).add(1)).mul(jn.mul(.3).oneMinus())); rough.assign(.8); }) // warm paving round a swimming pool
+      .ElseIf(c.greaterThan(36.5).and(c.lessThan(50)), () => { basin(1); })
       .ElseIf(c.greaterThan(50), () => { // painted kerbs, a metre of each colour; worn, with concrete where the paint has chipped off
         const e = cls.sub(100), kd = floor(e.div(8000)), u = e.sub(kd.mul(8000)).div(20), w = fwidth(cls).div(20).max(1e-4), s = mix(smoothstep(float(.5).sub(w), w.add(.5), abs(fract(u).sub(.5)).mul(2)), .5, smoothstep(.25, .7, w)), chip = smoothstep(.12, .55, mx_noise_float(P.mul(9)).mul(.6).add(n2.mul(.55)));
         const one = select(kd.equal(1), vec3(.050, .105, .23), vec3(.29, .052, .042)), two = select(kd.equal(2), vec3(.50, .35, .06), vec3(.50, .495, .475)); col.assign(mix(mix(one, two, s).mul(n2.mul(.16).add(.94)), vec3(.30, .295, .28), chip.mul(.75))); rough.assign(.7); k.assign(0); })

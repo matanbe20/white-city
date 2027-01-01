@@ -263,10 +263,37 @@ def footways(R, up=.12, ramp=11.):
         q, c = by[f]["xyz"], by[r]["xyz"]; l0 = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]; l = np.unique(np.r_[np.arange(0, l0[-1], 3), l0]); q = np.column_stack([np.interp(l, l0, q[:, k]) for k in range(3)]); g = shapely.LineString(c[:, :2]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]
         z = np.interp([g.project(shapely.Point(p)) for p in q[:, :2]], s, c[:, 2]) + up; t = np.clip(np.minimum(l, l[-1] - l) / ramp, 0, 1); n.append(float((z - q[:, 2]).max())); q[:, 2] += (z - q[:, 2]) * t; by[f]["xyz"] = q
     print("footways level with the road of their bridge, raised by up to m", np.round(n, 1))
-def reach(R, dem, stair=.75, ramp=.11, far=170.):
+def tee(R, dem, slope=.1):
+    """A footbridge that lands in the middle of a ramp: the ramp is highest there and runs down both ways, instead of in one slope from end to end"""
+    F = [r for r in R if r["br"] and r["foot"] and len(r["xyz"]) > 1]; n = []; E = np.array([r["xyz"][e] for r in F for e in (0, -1)]); T = shapely.STRtree(shapely.points(E[:, :2]))
+    for a, r in enumerate(F):
+        c = r["xyz"]; g = shapely.linestrings(c[:, :2]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]; at = {}
+        for k in T.query(g, predicate="dwithin", distance=.5):
+            m = float(shapely.line_locate_point(g, shapely.Point(E[k, :2])))
+            if k // 2 != a and 4 < m < s[-1] - 4: at[round(m)] = (m, float(E[k, 2]))
+        if len(at) != 1: continue
+        (m, z), = at.values()
+        h, up = [], abs(z - np.interp(m, s, c[:, 2])) > .6
+        for e, l in ((0, m), (-1, s[-1] - m)): free = len(T.query(shapely.Point(c[e, :2]), predicate="dwithin", distance=.15)) < 2; gr = float(dem(c[[e], 0], c[[e], 1])[0]); up |= free and c[e, 2] - gr > 1.2; h.append(max(gr + .05, z - slope * l) if free else float(c[e, 2]))
+        if not up or z < max(h): continue
+        t = np.unique(np.r_[s, m]); c = np.column_stack([np.interp(t, s, c[:, 0]), np.interp(t, s, c[:, 1]), np.interp(t, [0, m, s[-1]], [h[0], z, h[1]])]); r["xyz"] = c; n.append((r["id"], np.round([h[0], z, h[1]], 1).tolist()))
+    print("ramps with a bridge in their middle", n)
+def dock(R, O, most=8.5):
+    """Footbridges that lead into a building: where its walls stand back from the mapped outline, the deck goes on straight to them"""
+    import collections; T = shapely.STRtree(O); key = lambda q: (round(float(q[0]), 1), round(float(q[1]), 1)); have = collections.Counter(key(q) for r in R if len(r["xyz"]) for q in r["xyz"]); A = layer("area"); A = A.g[A.sel(lambda t: t.get("building", "no") not in ("no", "roof", "demolished"))]; AT = shapely.STRtree(A); n = []
+    for r in R:
+        if not (r["br"] and r["foot"] and len(r["xyz"]) > 1 and r["g"].length > 3): continue
+        for e, f in ((0, 1), (-1, -2)):
+            c = r["xyz"]; q = c[e]; P = shapely.Point(q[:2])
+            if have[key(q)] > 1 or len(T.query(P, predicate="dwithin", distance=.4)) or not len(AT.query(P, predicate="dwithin", distance=1.5)): continue
+            d = (q - c[f])[:2]; d /= np.hypot(*d) + 1e-9; ray = shapely.linestrings([q[:2], q[:2] + d * most]); hit = [shapely.distance(P, O[k].intersection(ray)) for k in T.query(ray, predicate="intersects")]
+            if not hit: continue
+            x = np.r_[q[:2] + d * (min(hit) + .3), q[2]]; r["xyz"] = np.vstack([x, c]) if e == 0 else np.vstack([c, x]); r["g"] = shapely.linestrings(r["xyz"][:, :2]); n.append((r["id"], round(float(min(hit)), 1)))
+    print("footbridges carried on to the walls of their building", n)
+def reach(R, dem, stair=.75, ramp=.11, far=170., loose=False):
     """Footbridges whose deck ends in the air: the mapped stairs and paths they go on into carry its height down to the ground, along the shortest way that can. Nothing is made up: an end without such a way stays as it is."""
     import collections, heapq; from shapely import STRtree; L = layer("line"); key = lambda q: (round(float(q[0]), 1), round(float(q[1]), 1)); on = collections.Counter(); W = []
-    for i in L.sel(lambda t: t.get("highway") in ("footway", "path", "cycleway", "pedestrian", "steps") and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no" and t.get("indoor") != "yes" and t.get("footway") not in ("sidewalk", "crossing") and t.get("area") != "yes"):
+    for i in L.sel(lambda t: t.get("highway") in ("footway", "path", "cycleway", "pedestrian", "steps") and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no" and t.get("indoor") != "yes" and t.get("footway") not in (("crossing",) if loose else ("sidewalk", "crossing")) and t.get("area") != "yes"):
         c = shapely.get_coordinates(L.g[i])[:, :2]; W.append((i, c, [key(q) for q in c])); on.update(set(W[-1][2])); on.update((W[-1][2][0], W[-1][2][-1]))
     G = collections.defaultdict(list); E = []
     for i, c, k in W:
@@ -274,6 +301,7 @@ def reach(R, dem, stair=.75, ramp=.11, far=170.):
         for a, b in zip(cut, cut[1:]):
             e = len(E); q = c[a:b + 1]; E.append((i, q, float(np.hypot(*np.diff(q, axis=0).T).sum()), L.t[i]["highway"] == "steps")); G[k[a]].append((e, k[b], 1)); G[k[b]].append((e, k[a], -1))
     have = collections.Counter(key(p) for r in R if len(r["xyz"]) for p in r["xyz"][:, :2]); road = [r for r in R if r["k"] >= 0 and not r["br"] and len(r["xyz"]) > 1]; RG = np.array([shapely.linestrings(r["xyz"][:, :2]) for r in road], object); T = STRtree(RG); used, new, left = set(), [], []; gz = lambda q: float(dem(np.array([q[0]]), np.array([q[1]]))[0])
+    if loose: o = {(r["id"], key(r["xyz"][0])) for r in R if r.get("ext")}; used |= {e for e, (i, q, _, _) in enumerate(E) if (int(L.id[i]), key(q[0])) in o or (int(L.id[i]), key(q[-1])) in o}   # taken by an earlier round
     n = 0
     for r in R:   # stairs that are mapped as a bridge themselves: their free end stands on the ground
         if not (r["br"] and r["foot"] and r["t"].get("highway") == "steps" and len(r["xyz"]) > 1): continue
@@ -286,6 +314,7 @@ def reach(R, dem, stair=.75, ramp=.11, far=170.):
     def lay(P, h, need):
         """heights along the pieces of a way down: stairs take what they can, ramps the rest, landings stay level"""
         cs, cr = sum(E[e][2] for e, _ in P if E[e][3]) * stair, sum(E[e][2] for e, _ in P if not E[e][3]) * ramp; a = min(1, need / cs) if cs else 0; b = max(0, need - cs) / cr if cr else 0; out = []
+        if loose and need > 0 and not cs: b = max(b, .07 / ramp)   # down at once, not floating a little for a long way
         for e, d in P:
             q = E[e][1][::d]; l = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; z = h - l * (stair * a if E[e][3] else ramp * b); h = float(z[-1]); out.append((e, np.column_stack([q, z])))
         return out
@@ -299,7 +328,7 @@ def reach(R, dem, stair=.75, ramp=.11, far=170.):
     for r in [r for r in R if r["br"] and r["foot"] and len(r["xyz"]) > 1]:
         for p in (r["xyz"][0], r["xyz"][-1]):
             k0, h = key(p), float(p[2])
-            if h - gz(p) < 1.2 or have[k0] > 1: continue
+            if h - gz(p) < (.5 if loose else 1.2) or have[k0] > 1: continue
             done = False
             for first in G.get(k0, []):
                 if first[0] in used: done = True; continue
@@ -308,7 +337,7 @@ def reach(R, dem, stair=.75, ramp=.11, far=170.):
                     l, _, k, P = heapq.heappop(Q); need = h - gz(k); cap = sum(E[e][2] * (stair if E[e][3] else ramp) for e, _ in P)
                     if l > far + E[P[-1][0]][2]: continue
                     if need < cap:
-                        if need > .1:
+                        if need > .1 or loose and need > -min(1.5, ramp * l):   # also level, or up to ground that lies higher
                             O = lay(P, h, need)
                             if clear(O): best = O; break
                         continue
@@ -378,5 +407,6 @@ def fit_dem(R, dem):
     print("  earth taken off bridges at", n, "points"); return Dem(a, dem.x0, dem.y1)
 if __name__ == "__main__":
     t0 = time.time(); R = network(); print("ways", len(R), "bridges", sum(r["br"] for r in R), round(time.time() - t0, 1), flush=True); a = layer("area"); fit_widths(R, a.geo(lambda t: t.get("building", "no") not in ("no", "roof", "demolished"))); fit_kerbs(R); curves(R)
-    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); over_water(R); ramps(R, dem); on_top(R); level(R); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem); meet(R, d2); footways(R); reach(R, d2)
+    dem = Dem(*base_dem()); print("dem", dem.a.shape, dem.a.min(), dem.a.max(), round(time.time() - t0, 1), flush=True); heights(R, dem); over_water(R); ramps(R, dem); on_top(R); level(R); print("heights", round(time.time() - t0, 1), flush=True); d2 = fit_dem(R, dem); meet(R, d2); footways(R); tee(R, d2); reach(R, d2); reach(R, d2, loose=True); reach(R, d2, .85, .19, loose=True)
+    if (WORK / "outlines.npy").exists(): dock(R, shapely.from_wkb(np.load(WORK / "outlines.npy", allow_pickle=True)))
     np.save(WORK / "dem.npy", d2.a); (WORK / "dem.json").write_text(json.dumps(dict(x0=int(d2.x0), y1=int(d2.y1), res=2))); pickle.dump(R, open(WORK / "roads.pkl", "wb"), 5); print("done", round(time.time() - t0, 1))

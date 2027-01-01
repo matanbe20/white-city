@@ -1,7 +1,15 @@
 // A start that never freezes the page: materials compile in the background, and the scene reaches the graphics card in portions, what is in view first.
 import * as THREE from 'three/webgpu';
 const drawable = o => o.isMesh || o.isPoints || o.isLine || o.isSprite, SEEN = new WeakSet();
-export const breathe = () => globalThis.scheduler?.yield ? scheduler.yield() : new Promise(r => setTimeout(r)); // lets the page draw and answer between two pieces of work
+const waiting = []; let live = false, slice = 0;
+const next = () => { slice = performance.now(); waiting.shift()?.(); if (waiting.length) turn(); };
+const turn = () => { let done = false; const go = () => { if (!done) { done = true; next(); } }; requestAnimationFrame(() => setTimeout(go)); setTimeout(go, 250); /* a page in the background draws nothing */ };
+/** from now on the city is on screen: one piece of work for every picture drawn, or the browser does several in a row and the picture stands still */
+export const paced = () => { live = true; };
+/** lets the page draw and answer between two pieces of work */
+export const breathe = () => live ? performance.now() - slice < 3 ? Promise.resolve() : new Promise(r => { waiting.push(r); if (waiting.length === 1) turn(); }) : globalThis.scheduler?.yield ? scheduler.yield() : new Promise(r => setTimeout(r));
+/** f for everything in a list, with a breath before every n-th */
+export const each = async (L, n, f) => { for (let i = 0; i < L.length; i++) { if (i % n === 0) await breathe(); f(L[i], i); } };
 export class Start {
   constructor(renderer, scene) {
     this.r = renderer; this.scene = scene; this.Q = []; this.seen = new WeakSet(); this.kinds = new Set(); this.behind = true; this.pending = 0; this.made = 0; this.fed = 0; this.all = 0; this.busy = false; this.background = true;

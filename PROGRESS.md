@@ -155,6 +155,13 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Checks, local build: accuracy and street tests 0 failures; autopilot 43 km: 0 stuck, 0 touches, 3 jolts at (5097,-1173), (-491,4532), (3247,839), one more than the test allows in its first half (the ground there did not change); the bus test failed once (3.3 % of the time off the line, limit 3 %) and passed three repeats. Fast flight at 1440p on an RTX 5080: worst frame 35 to 39 ms (56 to 98 before), 99 % under 28 ms (41 to 46 before; that run had other work beside it); views 3.7 to 8.3 ms; first picture 7.4 s, 109 MB; memory growth 1.00. Public build: street test 0 failures, accuracy the 3 known ones.
 - Still plain then: courts had no lines, nets or fences (lines and nets: milestone 21), and hotel pools no terrace or edge.
 
+## Milestone 23: footbridges that arrive, real pools, a smoother flight to Jerusalem
+- Footbridges: 18 ends hung in the air in the detailed cities, now 5, where the map shows nothing to lead to. Sidewalks, level paths and steep mapped stairs count as ways down too, and decks run on to the walls of the building they lead into (18 places). Yehudit bridge: the arch lands in the middle of its ramp, which now falls both ways; it rose to 7 m above the street at one end.
+- Pools (350): pale rim, water a hand below it with moving light, paving round it, lane lines in the long rectangular ones (looked up on the aerial photo).
+- First flight to Jerusalem: its landmarks were built in pieces of up to 100 ms, several of them between two pictures. Now one small piece per picture (`paced`, `breathe`, `each` in `src/start.js`).
+- Slowest frames of that flight, 1600x900, RTX 5080 (far above a mid-range card): 216, 194, 174, 169, 161 ms before; 67, 65, 53 after, none over 100. What is left is three.js writing shaders.
+- Kerem HaTeimanim: the two alleys where a car got stuck could not be found again in 12 drives through the quarter and 75 across the city (31.6 km, no touch, one jolt at (-491, 4532)).
+
 ## Milestone 22: light and camera
 Asked for twelve effects "if not hurting performance". Already there: procedural noise, normal and roughness maps, ambient occlusion, light through leaves, rain, tone mapping. Added in `src/effects.js`:
 - Soft shadows: an edge blurs with the distance to what casts it (about 1 m per 100 m), in the two near shadow layers; the far ones are too coarse to show it.
@@ -191,13 +198,13 @@ Cost against the version before, in alternation at 2560x1440: 9.73 ms before, 9.
 
 ## Known problems
 - Positions of the masts along railway and tram are not mapped: they follow the usual spacing (48 m, less in bends). Which house in Herzliya's high-tech district is glass and which is stone is a guess, except the three modelled ones.
-- Driving: two alleys in Kerem HaTeimanim where a car gets stuck; a step of up to 13 cm under one wheel on Abba Hillel at (2822, -759), where the two carriageways lie 1.2 m apart in height, and at a few motorway ramps.
+- Driving: a step of up to 13 cm under one wheel on Abba Hillel at (2822, -759), where the two carriageways lie 1.2 m apart in height, and at a few motorway ramps.
 - Givatayim: most heights estimated, few house numbers, trees by rule (no public city data found).
 - Public build only: the free height data puts the banks of the Yarkon about 2 m too high, so six of the seven piers of the Ibn Gabirol bridge have no room and are left out (a fourth known failure of the accuracy test there).
 - Single hitches of up to about 40 ms when flying very fast with the frame rate uncapped (99 % of the frames there stay under 28 ms). No mid-range graphics card tested; with traffic the busiest places are probably too heavy for one.
 - Between stops a bus takes the shortest way, not always the real one. Timetables are invented.
 
 ## Next
-Terraces round pools; footbridge ends in the air (28 places in the detailed cities, listed by position in the count of milestone 18), the two alleys in Kerem HaTeimanim, what is left of single slow frames when flying fast.
+Night water in the marinas is very dark; shader building during flights (up to 67 ms); steep and bumpy lanes and 9 buildings in the road in Jerusalem; addresses without a building in the public version (about 1,750).
 
 Published at https://matanbe20.github.io/white-city/ from open data only. The richer local build uses municipal data and stays off the internet unless the owner decides otherwise.

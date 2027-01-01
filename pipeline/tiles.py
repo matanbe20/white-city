@@ -4,7 +4,7 @@ import shapely.ops; from shapely import STRtree
 from scipy.spatial import cKDTree
 from osm import *; from muni_read import MUNI; import muni_read; from roads import num; from seaside import seaside; import bridges, courts, jerusalem
 TS, CELL, SEA = 512, 8, -.35
-NAMES = "road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper slabs masonry scrub".split(); CLS = {k: i for i, k in enumerate(NAMES)}
+NAMES = "road sidewalk plaza grass path court white yellow curb deck pier pool track lake bulkhead dirt bed sand rock granite timber esplanade cycle deckedge riprap under yard service ballast field rubber seabed steel sleeper slabs masonry scrub lane poolside".split(); CLS = {k: i for i, k in enumerate(NAMES)}
 _g = {}
 def grid(name):
     if name not in _g: _g[name] = np.load(WORK / f"{name}.npy", mmap_mode="r"); _g["m"] = json.loads((WORK / "dem.json").read_text())
@@ -37,6 +37,20 @@ def drape(m, geom, c, zf, cells, tree):
 def safe(op, a, b):
     try: return op(a, b)
     except shapely.errors.GEOSException: return op(shapely.make_valid(shapely.set_precision(a, .001)), shapely.make_valid(shapely.set_precision(b, .001)), grid_size=.001)
+def pools(A):
+    """Swimming pools: the water inside a pale rim, paving round it, and the dark lines of the lanes where the basin is a rectangle to swim lengths in"""
+    W = [p for g in A.geo(lambda t: t.get("leisure") == "swimming_pool" and t.get("location") not in ("indoor", "roof", "underground") and t.get("indoor") != "yes") for p in polys(g) if p.area > 12]; H = A.geo(lambda t: t.get("building", "no") not in ("no", "roof", "demolished")); T = STRtree(H); swim, rim, side, lane = [], [], [], []
+    for p in W:
+        if any(shapely.area(shapely.intersection(H[k], p)) > .3 * p.area for k in T.query(p, predicate="intersects")): continue
+        swim.append(p); rim.append(shapely.buffer(p, .42, join_style="mitre").difference(p))
+        if p.area < 3000: side.append(shapely.buffer(p, 2.2 if p.area < 60 else 3.6 if p.area < 400 else 5, join_style="mitre").difference(p))
+        q = np.array(shapely.minimum_rotated_rectangle(p).exterior.coords)[:4]; u, v = q[1] - q[0], q[2] - q[1]
+        if np.hypot(*u) < np.hypot(*v): q = np.roll(q, -1, axis=0); u, v = q[1] - q[0], q[2] - q[1]
+        l, w = np.hypot(*u), np.hypot(*v)
+        if l < 19 or w < 6 or p.area < .93 * l * w: continue
+        u, v, n = u / l, v / w, max(2, round(w / 2.5))
+        for i in range(n): c = q[0] + v * (i + .5) * w / n; lane += [x for x in polys(shapely.intersection(shapely.linestrings([c + u * 2, c + u * (l - 2)]).buffer(.13, cap_style="flat"), p))]
+    wet = shapely.union_all(swim); print("pools", len(swim), "with lanes", len(lane)); return swim, [x for g in rim for x in polys(g.difference(wet))], [x for g in side for x in polys(g.difference(wet))], lane
 S = {}
 def near(key, box): T, G = S[key]; return T.query(box, predicate="intersects")
 def clip(key, box): T, G = S[key]; i = near(key, box); return shapely.union_all(shapely.intersection(G[i], box)) if len(i) else shapely.Polygon()
@@ -244,9 +258,18 @@ def tile(key):
     if not rl.is_empty and main: tram = safe(shapely.intersection, rl, road)   # trams run in the street: no ballast there
     parts += [("cycle", ways["cycle"]), ("path", ways["path"]), ("sidewalk", ways["walkway"])] + [(k, clip(k, box)) for k in ("pool", "track", "rubber", "court", "plaza", "rock", "bed", "sand", "scrub")]; parts += [("sidewalk", walk), ("service", clip("parking", box)), ("sidewalk", clip("market", box)), ("grass", clip("grass", box)), ("dirt", clip("dirt", box)), ("yard", clip("yard", box)), ("field", box)]
     drape(m, road, "road", Z, cells, tree); low = lambda x, y: Z(x, y) + .02
+    parts.insert(next(i for i, q in enumerate(parts) if q[0] == "pool"), ("curb", clip("rim", box))); parts.insert(next(i for i, q in enumerate(parts) if q[0] == "pool") + 1, ("poolside", safe(shapely.intersection, clip("poolside", box), clip("swim", wide).buffer(1.6, join_style="mitre")))); parts.insert(next(i for i, q in enumerate(parts) if q[0] == "yard"), ("poolside", clip("poolside", box)))
+    swim = clip("swim", box); ln = clip("lane", box)
     for k, g in parts:
         if g is None or g.is_empty: continue
-        g = safe(shapely.intersection, g, left); left = safe(shapely.difference, left, g); drape(m, g, k, up, cells, tree)
+        g = safe(shapely.intersection, g, left); left = safe(shapely.difference, left, g)
+        if k == "pool" and not swim.is_empty:   # a hand below the rim, walls down to it
+            s = safe(shapely.intersection, g, swim); g = safe(shapely.difference, g, swim); wl = lambda x, y: Z(x, y) + .01; drape(m, safe(shapely.difference, s, ln), "pool", wl, cells, tree); drape(m, safe(shapely.intersection, s, ln), "lane", wl, cells, tree)
+            for p in polys(s):
+                for r in (p.exterior, *p.interiors):
+                    for l in lines(shapely.intersection(shapely.LineString(r.coords[::-1] if r.is_ccw else r.coords), box.buffer(-.01))):
+                        if l.length > .05: m.strip(l, "curb", wl, up)
+        drape(m, g, k, up, cells, tree)
     drape(m, shoal, "seabed", Z, cells, tree)
     for p in polys(clip("break", box)): boulders(m, p, b)
     inner = box.buffer(-.01)
@@ -397,7 +420,7 @@ SPECIES = [("פיקוס", 1), ("תמר", 5), ("וושינגטוניה", 6), ("ק
 def planted(Q, zone, solid, rng):
     """Where no city lists its trees the open canopy map finds about half of them. The rest by rule, up to the density measured in the neighbouring city (3,400 per km2):
     rows on the pavements of some streets, then single trees in the yards of the houses"""
-    shapely.prepare(zone); have = cKDTree(Q[:, :2]); T, _ = solid; CT = STRtree(S["cap"]); keepout = [S[n] for n in ("court", "pool", "lake", "sand", "parking", "track") if n in S]; N = []
+    shapely.prepare(zone); have = cKDTree(Q[:, :2]); T, _ = solid; CT = STRtree(S["cap"]); keepout = [S[n] for n in ("court", "pool", "poolside", "lake", "sand", "parking", "track") if n in S]; N = []
     for k, r in enumerate(S["R"]):
         g = S["street"][1][k]
         if r["k"] not in (1, 2, 3) or r["br"] or g.length < 30 or not shapely.contains_xy(zone, *r["xyz"][0, :2]): continue
@@ -467,7 +490,7 @@ def setup():
         if r["k"] >= 1: r["lanes"] = 1 if r["w"] < 6 and not r["one"] else __import__("roads").fits(r["lanes"], r["w"], r["p"], r["one"])
         r["wood"] = r["foot"] and t.get("surface") in ("wood", "wooden"); r["tram"] = t.get("railway") == "light_rail"; r["stair"] = r["foot"] and t.get("highway") == "steps"; r["ext"] = bool(r.get("ext")); r.pop("t"); r.pop("g")
     G = np.array([shapely.linestrings(r["xyz"][:, :2]) for r in R], object); S["R"] = R; S["street"] = (STRtree(G), G); S["cap"] = surfaces(R, G); S["joint"] = joints(R, G, S["cap"]); reg("turns", __import__("turns").corridors(R)[1]); D = np.array([shapely.buffer(g, r["w"] / 2 + 1) if r["br"] else shapely.Polygon() for g, r in zip(G, R)], object); S["deck"] = (STRtree(D), D); se = sea(); reg("sea", [se]); beach = sel(lambda t: t.get("natural") in ("beach", "shingle") or t.get("natural") == "sand"); reg("beach", beach); reg("shoal", [shapely.intersection(shapely.union_all(beach).buffer(34), se)])
-    lk = lambda t: t.get("natural") == "water" and t.get("water") not in ("wastewater",) or t.get("landuse") == "basin" or t.get("waterway") in ("riverbank", "dock"); reg("lake", sel(lambda t: lk(t) and t.get("amenity") != "fountain")); reg("pool", sel(lambda t: t.get("leisure") == "swimming_pool" or t.get("amenity") == "fountain" or t.get("water") == "wastewater")); reg("court", sel(lambda t: t.get("leisure") == "pitch" and t.get("surface") not in ("grass", "artificial_turf") and t.get("sport") != "soccer")); reg("track", sel(lambda t: t.get("leisure") == "track")); reg("rubber", sel(lambda t: t.get("leisure") in ("playground", "fitness_station")))
+    lk = lambda t: t.get("natural") == "water" and t.get("water") not in ("wastewater",) or t.get("landuse") == "basin" or t.get("waterway") in ("riverbank", "dock"); reg("lake", sel(lambda t: lk(t) and t.get("amenity") != "fountain")); [reg(k, g) for k, g in zip(("swim", "rim", "poolside", "lane"), pools(A))]; reg("pool", sel(lambda t: t.get("leisure") == "swimming_pool" or t.get("amenity") == "fountain" or t.get("water") == "wastewater")); reg("court", sel(lambda t: t.get("leisure") == "pitch" and t.get("surface") not in ("grass", "artificial_turf") and t.get("sport") != "soccer")); reg("track", sel(lambda t: t.get("leisure") == "track")); reg("rubber", sel(lambda t: t.get("leisure") in ("playground", "fitness_station")))
     # boulevards: a walk down the middle between two carriageways, with no house in between, is paved from kerb to kerb as Rothschild and Chen are
     walks = [k for k in L.sel(lambda t: t.get("highway") in ("footway", "pedestrian", "cycleway", "path") and t.get("footway") not in ("sidewalk", "crossing") and t.get("bridge", "no") == "no" and t.get("tunnel", "no") == "no")]; ck = [k for k, r in enumerate(R) if r["k"] >= 1 and not r["br"]]; cw = np.array([R[k]["w"] / 2 for k in ck]); CT = STRtree(G[ck]); HT = STRtree(np.array(A.geo(lambda t: t.get("building", "no") not in ("no", "roof")), object)); blvd, spine = [], []
     def side(p, n):   # distance to the kerb of a street that runs along on this side, within 17 m
