@@ -11,7 +11,7 @@ export class Panel {
 <div class="two"><button id="run" aria-pressed="false">Run the day</button><button id="now">Local time now</button></div>
 <div class="row"><label for="date">Date</label><input id="date" type="date" min="1990-01-01" max="2060-12-31" required></div>
 <fieldset><legend>Weather</legend><div class="seg">${Object.entries(NAMES).map(([k, v]) => `<label><input type="radio" name="wx" value="${k}"><span>${v}</span></label>`).join('')}</div></fieldset>
-<div class="row"><label for="gfx">Graphics</label><select id="gfx">${Object.entries(Q).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div><p id="fps"></p>
+<div class="row"><label for="gfx">Graphics</label><select id="gfx">${Object.entries(Q).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div><label class="tick"><input type="checkbox" id="cine"><span>Camera effects (light shafts, motion blur, color grade)</span></label><p id="fps"></p>
 <fieldset id="plans"><legend>Future projects</legend><label class="tick"><input type="checkbox" id="vc"><span>Vertical City, Ramat Gan</span></label></fieldset></section>`;
     const $ = this.$ = s => el.querySelector(s); $('#chip').onclick = () => { this.toggle(); $('#chip').blur(); };
     $('#time').oninput = e => app.set({ h: +e.target.value, play: false }); $('#time').onchange = e => e.target.blur(); $('#run').onclick = e => { app.set({ play: !app.state.play }); e.currentTarget.blur(); };
@@ -20,6 +20,7 @@ export class Panel {
     el.addEventListener('change', e => { if (e.target.name === 'wx') { app.set({ weather: e.target.value }); e.target.blur(); } }); $('#gfx').onchange = e => { app.quality.set(e.target.value); e.target.blur(); };
     addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (e.code === 'Escape' && el.contains(e.target)) e.target.blur(); return; } if (e.code === 'KeyT') { document.exitPointerLock?.(); this.toggle(); } });
     const vc = $('#vc'), KEY = 'future'; try { vc.checked = localStorage.getItem(KEY) === '1'; } catch { /* private window */ } if (new URLSearchParams(location.search).has('future')) vc.checked = true; if (vc.checked) app.world.future(true); vc.onchange = () => { app.world.future(vc.checked); try { localStorage.setItem(KEY, vc.checked ? '1' : '0'); } catch { /* same */ } vc.blur(); };
+    const ci = $('#cine'); try { ci.checked = localStorage.getItem('camera') !== '0'; } catch { ci.checked = true; } app.camera = ci.checked; ci.onchange = () => { app.camera = ci.checked; try { localStorage.setItem('camera', ci.checked ? '1' : '0'); } catch { /* same */ } ci.blur(); };
     app.quality.onchange = () => { this.key = ''; }; this.f = 0;
   }
   toggle(on = this.$('#set').hidden) { this.$('#set').hidden = !on; this.$('#chip').setAttribute('aria-expanded', on); this.key = ''; }

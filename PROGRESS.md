@@ -155,6 +155,16 @@ Data pipeline, 143,000 buildings, terrain, streets, sea, 539,000 trees, 102,000 
 - Checks, local build: accuracy and street tests 0 failures; autopilot 43 km: 0 stuck, 0 touches, 3 jolts at (5097,-1173), (-491,4532), (3247,839), one more than the test allows in its first half (the ground there did not change); the bus test failed once (3.3 % of the time off the line, limit 3 %) and passed three repeats. Fast flight at 1440p on an RTX 5080: worst frame 35 to 39 ms (56 to 98 before), 99 % under 28 ms (41 to 46 before; that run had other work beside it); views 3.7 to 8.3 ms; first picture 7.4 s, 109 MB; memory growth 1.00. Public build: street test 0 failures, accuracy the 3 known ones.
 - Still plain then: courts had no lines, nets or fences (lines and nets: milestone 21), and hotel pools no terrace or edge.
 
+## Milestone 22: light and camera
+Asked for twelve effects "if not hurting performance". Already there: procedural noise, normal and roughness maps, ambient occlusion, light through leaves, rain, tone mapping. Added in `src/effects.js`:
+- Soft shadows: an edge blurs with the distance to what casts it (about 1 m per 100 m), in the two near shadow layers; the far ones are too coarse to show it.
+- Water mirrors boats, quays and buildings (screen space, sea level, up to 420 m). Not a true planar reflection, which would draw the city twice: what is off screen is not mirrored.
+- Light shafts when the sun is in view behind something; motion blur only when driving, on the tour and on flights; dust in the sun; leaves and petals under real trees; a light colour grade; sunlight through grass.
+- The sun's disc no longer whites out half the picture (its brightness is capped before bloom).
+- No photographed HDRI sky: the computed one is already HDR and follows date, hour and weather, which a photo cannot.
+- Soft shadows are left out at Medium, everything at Low. Switch "Camera effects" in the panel. WebGL2 keeps the plain shadows.
+Cost against the version before, in alternation at 2560x1440: 9.73 ms before, 9.83 after (mean of 6 views, RTX 5080; not measured on a mid-range card). Checks: `tests/effects.mjs`, ui, world and airport pass.
+
 ## Milestone 21: airport fence and signs, sports courts, addresses
 - Airport: a fence round the field (29 km in pieces, part mapped, the rest along the mapped edge of the airfield), six windsocks, 70 red runway signs at the mapped holding points. 20 of 35 jet bridges now meet an aircraft's door. Runway lights no longer swell into white balls close by.
 - Sports: 829 courts and pitches in the Tel Aviv area have lines, nets, hoops and goals (312 tennis, 336 basketball, 181 football). How many courts lie in one mapped outline is worked out from its size. Pitches without a sport on the map stay bare. Jerusalem got 201 as well. No fences round them: only 7 are mapped.
